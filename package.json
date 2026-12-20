@@ -1,0 +1,32 @@
+{
+  "name": "com.karrar.netick.gameobjects",
+  "version": "0.5.1",
+  "displayName": "Netick for GameObjects",
+  "description": "State-sync networking for Unity GameObjects, built on the Netick core: networked properties, prediction, interpolation, RPCs, scenes, interest management, host migration and replays, for client-server, host-client and peer-to-peer sessions.",
+  "unity": "2022.3",
+  "dependencies": {
+    "com.unity.burst": "1.8.12",
+    "com.unity.nuget.mono-cecil": "1.11.4"
+  },
+  "samples": [
+    {
+      "displayName": "Bomberman (host-client)",
+      "description": "A host-client Bomberman with client-side prediction and predicted bombs. Add its Bomberman scene to the build's scene list, open it and press Play.",
+      "path": "Samples~/Bomberman"
+    },
+    {
+      "displayName": "FPS (host-client)",
+      "description": "A basic FPS sample. Add its FPS Scene to the build's scene list, open it and press Play.",
+      "path": "Samples~/FPS"
+    }
+  ],
+  "keywords": [
+    "networking",
+    "multiplayer",
+    "netcode"
+  ],
+  "author": {
+    "name": "Karrar",
+    "url": "https://www.netick.net"
+  }
+}

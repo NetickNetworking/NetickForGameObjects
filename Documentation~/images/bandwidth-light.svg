@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="540" viewBox="0 0 880 540" role="img" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<title>Inbound bandwidth per client with 100 moving players</title>
+<rect x="0.5" y="0.5" width="879" height="539" rx="10" fill="#ffffff" stroke="#e7e7e7"/>
+<text x="28" y="40" font-size="20" font-weight="600" fill="#191919">Inbound bandwidth per client, 100 moving players</text>
+<text x="28" y="64" font-size="13" fill="#666666">Player movement from a Counter-Strike 2 match, 64 ticks and sends per second, no added delay or loss.</text>
+<text x="28" y="82" font-size="13" fill="#666666">Average of two tests: the framework’s transform component and four float properties.</text>
+<text x="28" y="125.5" font-size="14" font-weight="600" fill="#191919">Netick 3</text>
+<path d="M216 112.0h20.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-20.0z" fill="#257de0"/>
+<text x="249.0" y="125.5" font-size="13" font-weight="600" fill="#191919" xml:space="preserve">12.2 KB/s</text>
+<text x="28" y="159.5" font-size="14" font-weight="400" fill="#191919">Netick 2</text>
+<path d="M216 146.0h52.6a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-52.6z" fill="#c9c9c9"/>
+<text x="281.6" y="159.5" font-size="13" font-weight="400" fill="#191919" xml:space="preserve">28.8 KB/s  <tspan font-size="12" font-weight="400" fill="#666666">2.4×</tspan></text>
+<text x="28" y="193.5" font-size="14" font-weight="400" fill="#191919">Unreal 5.8 (Iris)</text>
+<path d="M216 180.0h105.1a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-105.1z" fill="#c9c9c9"/>
+<text x="334.1" y="193.5" font-size="13" font-weight="400" fill="#191919" xml:space="preserve">55.5 KB/s  <tspan font-size="12" font-weight="400" fill="#666666">4.5×</tspan></text>
+<text x="28" y="227.5" font-size="14" font-weight="400" fill="#191919">Unreal 5.8</text>
+<path d="M216 214.0h156.2a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-156.2z" fill="#c9c9c9"/>
+<text x="385.2" y="227.5" font-size="13" font-weight="400" fill="#191919" xml:space="preserve">81.5 KB/s  <tspan font-size="12" font-weight="400" fill="#666666">6.7×</tspan></text>
+<text x="28" y="261.5" font-size="14" font-weight="400" fill="#191919">FishNet</text>
+<path d="M216 248.0h159.6a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-159.6z" fill="#c9c9c9"/>
+<text x="388.6" y="261.5" font-size="13" font-weight="400" fill="#191919" xml:space="preserve">83.2 KB/s  <tspan font-size="12" font-weight="400" fill="#666666">6.8×</tspan></text>
+<text x="28" y="295.5" font-size="14" font-weight="400" fill="#191919">Photon Fusion 2</text>
+<path d="M216 282.0h173.9a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-173.9z" fill="#c9c9c9"/>
+<text x="402.9" y="295.5" font-size="13" font-weight="400" fill="#191919" xml:space="preserve">90.5 KB/s  <tspan font-size="12" font-weight="400" fill="#666666">7.4×</tspan></text>
+<text x="28" y="329.5" font-size="14" font-weight="400" fill="#191919">Mirror</text>
+<path d="M216 316.0h198.3a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-198.3z" fill="#c9c9c9"/>
+<text x="427.3" y="329.5" font-size="13" font-weight="400" fill="#191919" xml:space="preserve">102.9 KB/s  <tspan font-size="12" font-weight="400" fill="#666666">8.4×</tspan></text>
+<text x="28" y="363.5" font-size="14" font-weight="400" fill="#191919">Netcode for GameObjects</text>
+<path d="M216 350.0h218.8a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-218.8z" fill="#c9c9c9"/>
+<text x="447.8" y="363.5" font-size="13" font-weight="400" fill="#191919" xml:space="preserve">113.3 KB/s  <tspan font-size="12" font-weight="400" fill="#666666">9.3×</tspan></text>
+<text x="28" y="397.5" font-size="14" font-weight="400" fill="#191919">Mirror (Hybrid)</text>
+<path d="M216 384.0h235.7a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-235.7z" fill="#c9c9c9"/>
+<text x="464.7" y="397.5" font-size="13" font-weight="400" fill="#191919" xml:space="preserve">121.9 KB/s  <tspan font-size="12" font-weight="400" fill="#666666">10.0×</tspan></text>
+<text x="28" y="431.5" font-size="14" font-weight="400" fill="#191919">Godot (On Change)</text>
+<path d="M216 418.0h368.8a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-368.8z" fill="#c9c9c9"/>
+<text x="597.8" y="431.5" font-size="13" font-weight="400" fill="#191919" xml:space="preserve">189.6 KB/s  <tspan font-size="12" font-weight="400" fill="#666666">15.5×</tspan></text>
+<text x="28" y="465.5" font-size="14" font-weight="400" fill="#191919">Godot</text>
+<path d="M216 452.0h508.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-508.0z" fill="#c9c9c9"/>
+<text x="737.0" y="465.5" font-size="13" font-weight="400" fill="#191919" xml:space="preserve">260.4 KB/s  <tspan font-size="12" font-weight="400" fill="#666666">21.3×</tspan></text>
+<line x1="216" y1="106" x2="216" y2="476" stroke="#c2c2c2"/>
+<text x="28" y="506" font-size="11.5" fill="#666666">Default precision of each framework. Measured by a UDP relay, including IP and UDP headers.</text>
+<text x="28" y="522" font-size="11.5" fill="#666666">Settings, versions and results of both tests: docs/benchmarks.md.</text>
+</svg>

@@ -1,0 +1,14 @@
+{
+    "name": "Netick.Unity",
+    "rootNamespace": "Netick.Unity",
+    "references": ["Netick", "Unity.Burst"],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": true,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

@@ -1,0 +1,12 @@
+{
+    "name": "Netick.Unity.Samples.FPS",
+    "rootNamespace": "Netick.Samples.FPS",
+    "references": ["Netick", "Netick.Unity", "Netick.Unity.Samples.Helpers", "Unity.InputSystem"],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "autoReferenced": true,
+    "versionDefines": [
+        { "name": "com.unity.inputsystem", "expression": "1.0.0", "define": "NETICK_INPUT_SYSTEM" }
+    ]
+}

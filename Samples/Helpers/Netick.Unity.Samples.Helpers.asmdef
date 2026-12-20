@@ -1,0 +1,8 @@
+{
+    "name": "Netick.Unity.Samples.Helpers",
+    "references": ["Netick", "Netick.Unity"],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "autoReferenced": true
+}
