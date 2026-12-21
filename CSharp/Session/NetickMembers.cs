@@ -114,7 +114,7 @@ namespace Netick
             Span<int> row   = table.Slice((int)peer * RowWords, RowWords);
             int       was   = row[Flags];
             uint      epoch = ((uint)was >> 16) & EpochMask;
-            if ((was & (int)NetickMemberFlags.Present) != 0)
+            if ((was & (int)NetickMemberFlags.Present) != 0 || epoch == 0)
                 epoch = 1u + (epoch % EpochMask);
             row[Flags]  = (was & (int)NetickMemberFlags.Kicked) | (int)(epoch << 16);
             row[Choice] = row[Choice + 1] = 0;

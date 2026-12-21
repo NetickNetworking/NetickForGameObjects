@@ -671,7 +671,7 @@ namespace Netick.Unity
         internal bool IsClientNotReady
         {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            get => !IsServer && StartMode == NetworkStartMode.Client && (!IsConnected || _scenes == null || _scenes.DeferProxies || _scenes.SceneOwnerLoading);
+            get => !IsServer && StartMode == NetworkStartMode.Client && (!IsConnected || _serverDue || _scenes == null || _scenes.DeferProxies || _scenes.SceneOwnerLoading);
         }
 
         internal bool IsLoadingMainScene { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => _scenes != null && (!_scenes.Ready || _scenes.Switching); }

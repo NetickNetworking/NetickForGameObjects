@@ -407,7 +407,7 @@ namespace Netick.Unity
                     }
         }
 
-        private void DrainEvents()
+        internal void DrainEvents()
         {
             var batch = World.BeginEventBatch();
             int count = batch.Count;

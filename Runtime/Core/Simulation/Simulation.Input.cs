@@ -270,5 +270,26 @@ namespace Netick.Unity
                     _rewindClamps.Remove(ev.NetId.BirthPeer);
             }
         }
+
+        // Host migration adopts every entity the old host owned (transferAll), which pulls in its input rings too.
+        // Drop them so they neither linger as stale rings nor collide with the returning peer's new input rings.
+        internal void DestroyAdoptedInputsOf(uint peer)
+        {
+            if (peer == _sb.Self)
+                return;
+            foreach (int type in EntityTypes.AllInputs)
+            {
+                long key = RingKey(peer, type);
+                if (!_inputRings.TryGetValue(key, out InputRing ring))
+                    continue;
+                if (World.IsValidEntity(ring.Entity) && World.IsStateOwner(ring.Entity))
+                {
+                    World.DestroyEntity(ring.Entity);
+                    _inputRings.Remove(key);
+                    if (type == EntityTypes.Input<RewindInput>.Id)
+                        _rewindClamps.Remove(peer);
+                }
+            }
+        }
     }
 }

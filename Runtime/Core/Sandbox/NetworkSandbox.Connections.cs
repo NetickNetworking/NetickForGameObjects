@@ -572,6 +572,8 @@ namespace Netick.Unity
                 ResolveRoomOwner();
 
             bool toServer = !IsServer && StartMode == NetworkStartMode.Client && e.Role == NetickHelloRole.Server;
+            if (IsServer && peerId != Self)
+                _sim.DestroyAdoptedInputsOf(peerId);
             if (toServer || (IsServer && ForwardInput))
                 World.SetGroupInterest(e.Conn, InputGroup, true);
             InterestManagement.Joined(peerId);
@@ -1089,6 +1091,7 @@ namespace Netick.Unity
             Tick hostTick = moved && _hostTimelineSeen.IsValid && ConnectionCount == 0 ? World.Tick + _hostTimelineAhead : Tick.Invalid;
             if (_session.TakeOver(World, lostHost.Native, moved, hostTick) > 0)
                 LogWarning("The host's last migration snapshot could not be applied.");
+            _sim.DrainEvents();
             if (moved)
             {
                 (IsServer, Mode) = (true, "Host (migrated)");
@@ -1147,6 +1150,7 @@ namespace Netick.Unity
             var driven = new List<NetworkObject>();
             _sim.CollectDrivenBy(peer, driven);
             World.ApplyPeerLeave(NetworkPlayerId.FromNative(peer), adopt: true, transferAll);
+            _sim.DestroyAdoptedInputsOf(peer);
             InterestManagement.Forget(peer);
             ClearMember(peer);
             for (int d = 0; d < driven.Count; d++)

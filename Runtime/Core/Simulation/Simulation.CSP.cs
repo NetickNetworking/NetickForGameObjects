@@ -33,7 +33,7 @@ namespace Netick.Unity
         {
             if (!_predictEnabled)
                 return;
-            (_pacerConn, _predicting, _reconciledAuth) = (slot, true, Tick.Invalid);
+            (_pacerConn, _predicting, _reconciledAuth, _predictedThrough) = (slot, true, Tick.Invalid, Tick.Invalid);
             foreach (NetickBehaviour b in _attached)
                 _resimExec.Add(b);
             for (int i = 0; i < _objects.Length; i++)
