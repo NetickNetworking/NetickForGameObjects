@@ -40,7 +40,7 @@ namespace Netick.Unity
             if (StartMode == NetworkStartMode.Peer)
                 throw new InvalidOperationException("A peer reaches the members of its room through the room: Reconnect joins its session again.");
             StopRetrying();
-            _rejoin   = default;
+            _rejoin = default;
             _lastDial = (address, port);
             if (IsLeaving || _resetRequested)
             {
@@ -96,7 +96,7 @@ namespace Netick.Unity
         public bool IsLeaving => _leaveBy > 0;
 
         private const double LeaveSeconds = 1.0;
-        private double       _leaveBy;
+        private double _leaveBy;
 
         private bool StaysAfterSession => StartMode is NetworkStartMode.Client or NetworkStartMode.Peer;
 
@@ -113,7 +113,7 @@ namespace Netick.Unity
         private void ResetSession()
         {
             _resetRequested = false;
-            _leaveBy        = 0;
+            _leaveBy = 0;
             var scripts = new List<NetickBehaviour>();
             _sim.GetAttached(scripts);
             Attempt(static sb =>
@@ -133,14 +133,14 @@ namespace Netick.Unity
                 sb._sim.ReleaseInputs();
                 sb.World.Dispose();
                 sb.World = default;
-                sb.Rpc   = null;
+                sb.Rpc = null;
                 sb._scenes?.Shutdown();
                 sb._scenes = null;
                 sb.ClearSession();
             });
-            _outOfRoom  = (StartMode == NetworkStartMode.Peer || Room != null) && !_rejoinRoom;
+            _outOfRoom = (StartMode == NetworkStartMode.Peer || Room != null) && !_rejoinRoom;
             _rejoinRoom = false;
-            _resuming   = true;
+            _resuming = true;
             _occupancy++;
             try
             {
@@ -158,7 +158,7 @@ namespace Netick.Unity
             }
 
             _resetRequested = false;   // the old links' last callbacks, if any, are the old session's
-            _leaveBy        = 0;
+            _leaveBy = 0;
             foreach (NetickBehaviour script in scripts)
                 if (script != null)
                     AttachBehaviour(script, script.Resimulates);
@@ -167,7 +167,7 @@ namespace Netick.Unity
             if (_dialAfterReset.address != null)
             {
                 var (address, port) = _dialAfterReset;
-                _dialAfterReset     = default;
+                _dialAfterReset = default;
                 Connect(address, port);
             }
             else if (retry)
@@ -219,9 +219,9 @@ namespace Netick.Unity
 
         private (string address, int port) _rejoin;
         private (string address, int port) _lastDial;
-        private int                        _retryAttempt;
-        private double                     _retryDueAt;
-        private bool                       _retryAfterReset;
+        private int _retryAttempt;
+        private double _retryDueAt;
+        private bool _retryAfterReset;
 
         private const float MaxRetryDelaySeconds = 30f;
 
@@ -285,28 +285,29 @@ namespace Netick.Unity
             _requests.Clear();
             _addresses.Clear();
             _peerByAddress.Clear();
-            _roomOwner        = 0;
-            _roomOwnerKnown   = false;
-            _roomDialAt       = 0;
-            _migratingFrom    = 0;
-            _roomDialStopped  = false;
-            _hostConn         = NetickWorld.InvalidConnection;
-            _serverDue        = false;
+            _roomOwner = 0;
+            _roomOwnerKnown = false;
+            _roomDialAt = 0;
+            _migratingFrom = 0;
+            _roomDialStopped = false;
+            _hostConn = NetickWorld.InvalidConnection;
+            _hostPeer = 0;
+            _serverDue = false;
             _serverSampleTick = Tick.Invalid;
             Monitor?.ClearConnectionStats();
-            _hostTimelineSeen  = Tick.Invalid;
-            _members           = default;
-            _shownPlayers      = null;
-            _shownKicked       = null;
-            _inSession         = false;
-            _presence          = default;
-            _ownChoice         = default;
-            _presences         = null;
-            _membershipDirty   = true;
+            _hostTimelineSeen = Tick.Invalid;
+            _members = default;
+            _shownPlayers = null;
+            _shownKicked = null;
+            _inSession = false;
+            _presence = default;
+            _ownChoice = default;
+            _presences = null;
+            _membershipDirty = true;
             _ownObjectsStarted = false;
-            _tableSeen         = null;
-            _tableSeenValid    = false;
-            PlayerCount        = 0;
+            _tableSeen = null;
+            _tableSeenValid = false;
+            PlayerCount = 0;
             _players.Clear();
             _presencePeers.Clear();
             _playerObjects.Clear();
@@ -340,8 +341,8 @@ namespace Netick.Unity
         /// <summary>Smoothed RTT in ms, with the remote's send hold, as pacing sees it; 0 until measured.</summary>
         public float RttMs(long connSlot, out float jitterMs)
         {
-            NetickConnectionStats st        = World.ConnectionStats(connSlot);
-            float                 msPerTick = 1000f / TickRate;
+            NetickConnectionStats st = World.ConnectionStats(connSlot);
+            float msPerTick = 1000f / TickRate;
             jitterMs = st.RttJitterTicks * msPerTick;
             return st.RttTicks * msPerTick;
         }
@@ -391,13 +392,14 @@ namespace Netick.Unity
         /// <summary>Report that a connection the transport dialed never opened.</summary>
         public void TransportConnectFailed(ConnectionFailedReason reason) => ConnectFailed(reason);
 
-        private INetworkTransport                                  _transport;   // null in single-player
-        private NetickConnections                                  _conns;
+        private INetworkTransport _transport;   // null in single-player
+        private NetickConnections _conns;
         private readonly Dictionary<int, NetworkConnectionRequest> _requests = new();
-        private NativeBytes                                        _refusalData;
-        private double                                             _frameTime;
-        private long                                               _hostConn = NetickWorld.InvalidConnection;
-        private bool                                               _flushing;
+        private NativeBytes _refusalData;
+        private double _frameTime;
+        private long _hostConn = NetickWorld.InvalidConnection;
+        private uint _hostPeer;
+        private bool _flushing;
 
         private Tick HostTick => _hostConn != NetickWorld.InvalidConnection ? World.ConnectionTick(_hostConn) : Tick.Invalid;
 
@@ -406,22 +408,22 @@ namespace Netick.Unity
         /// <summary>The connections' view of this sandbox (role, world, member table), set before each call: the session can change it.</summary>
         private void ConfigureConnections()
         {
-            _conns.Role                = IsServer ? NetickHelloRole.Server : NetickHelloRole.Member;
-            _conns.Spectates           = IsSpectator;
-            _conns.Approves            = ApprovesConnections;
-            _conns.IsServer            = IsServer;
-            _conns.IsSessionHost       = IsSessionHost;
-            _conns.Preflights          = StartMode == NetworkStartMode.Client;
-            _conns.HoldsGreetings      = StartMode == NetworkStartMode.Peer;
-            _conns.AwaitingPeerId      = _awaitingPeerId;
-            _conns.Self                = Self;
-            _conns.Identity            = Identity;
+            _conns.Role = IsServer ? NetickHelloRole.Server : NetickHelloRole.Member;
+            _conns.Spectates = IsSpectator;
+            _conns.Approves = ApprovesConnections;
+            _conns.IsServer = IsServer;
+            _conns.IsSessionHost = IsSessionHost;
+            _conns.Preflights = StartMode == NetworkStartMode.Client;
+            _conns.HoldsGreetings = StartMode == NetworkStartMode.Peer;
+            _conns.AwaitingPeerId = _awaitingPeerId;
+            _conns.Self = Self;
+            _conns.Identity = Identity;
             _conns.ApplicationProtocol = CoreConfig.ApplicationProtocol;
-            _conns.TimeoutSeconds      = CompatibilityTimeoutSeconds;
-            _conns.MaxPeers            = MaxPeerIds;
-            _conns.MaxConnections      = CoreConfig.MaxConnections;
-            _conns.World               = World;
-            _conns.Members             = _members;
+            _conns.TimeoutSeconds = CompatibilityTimeoutSeconds;
+            _conns.MaxPeers = MaxPeerIds;
+            _conns.MaxConnections = CoreConfig.MaxConnections;
+            _conns.World = World;
+            _conns.Members = _members;
         }
 
         private bool ConnectSession()
@@ -543,17 +545,17 @@ namespace Netick.Unity
 
         internal long SourceConnection(uint peer)
         {
-            long conn   = ConnectionFor(peer);
-            int  cursor = 0;
+            long conn = ConnectionFor(peer);
+            int cursor = 0;
             return conn == NetickWorld.InvalidConnection && _conns.Count == 1 && _conns.NextConnection(ref cursor, out _, out _, out long only) ? only : conn;
         }
 
         // A client takes its server (the hello's role) as its hub, the one remote it believes about who called an RPC.
         private void Admitted(in NetickConnectionEvent e)
         {
-            int    connectionId = e.Connection;
-            uint   peerId       = e.Peer;
-            string address      = AddressOfLink(connectionId);
+            int connectionId = e.Connection;
+            uint peerId = e.Peer;
+            string address = AddressOfLink(connectionId);
             if (address != null)
                 (_addresses[connectionId], _peerByAddress[address]) = (address, peerId);
             _membershipDirty = true;
@@ -562,8 +564,12 @@ namespace Netick.Unity
             if (!IsServer && e.Role != NetickHelloRole.Member)
             {
                 _hostConn = e.Conn;
+                _hostPeer = peerId;
                 RememberSessionHost(connectionId);
             }
+
+            if (!_roomOwnerKnown && Room != null)
+                ResolveRoomOwner();
 
             bool toServer = !IsServer && StartMode == NetworkStartMode.Client && e.Role == NetickHelloRole.Server;
             if (toServer || (IsServer && ForwardInput))
@@ -596,14 +602,14 @@ namespace Netick.Unity
         // Only the session host adopts; a client that loses its host waits for MigrateHost.
         private void Departed(in NetickConnectionEvent e)
         {
-            int  connectionId = e.Connection;
-            uint peer         = e.Peer;
+            int connectionId = e.Connection;
+            uint peer = e.Peer;
             _requests.Remove(connectionId);
             TellLeft(peer);
             if (!HasWorld)
                 return;
-            bool                peerLeave = e.ApplyLeave && (IsServer || StartMode == NetworkStartMode.Peer);
-            List<NetworkObject> driven    = null;
+            bool peerLeave = e.ApplyLeave && (IsServer || StartMode == NetworkStartMode.Peer);
+            List<NetworkObject> driven = null;
             if (peerLeave)
             {
                 driven = new List<NetworkObject>();
@@ -612,14 +618,14 @@ namespace Netick.Unity
             }
 
             bool fromServer = e.Conn == _hostConn && StartMode == NetworkStartMode.Client;
-            bool migrates   = fromServer && IsRunning && CanMigrate;
+            bool migrates = fromServer && IsRunning && CanMigrate;
             if (e.Conn == _hostConn)
             {
-                _hostConn  = NetickWorld.InvalidConnection;
+                _hostConn = NetickWorld.InvalidConnection;
                 _serverDue = false;
                 if (IsRunning && StaysAfterSession && !_hostMigration && !CoreConfig.Relay)
                 {
-                    _resetRequested  = true;
+                    _resetRequested = true;
                     _retryAfterReset = e.Reason == NetickDisconnectReason.Lost && ReconnectAttempts > 0 && _given is INetworkDialer &&
                                        RejoinTarget.address != null;
                 }
@@ -654,7 +660,7 @@ namespace Netick.Unity
                 _peerByAddress.Remove(address);
         }
 
-        private readonly Dictionary<int, string>  _addresses     = new();
+        private readonly Dictionary<int, string> _addresses = new();
         private readonly Dictionary<string, uint> _peerByAddress = new();
 
         /// <summary>The transport's address for <paramref name="peer"/> (IP and port, a SteamID); null without a direct connection or answer.</summary>
@@ -768,19 +774,19 @@ namespace Netick.Unity
 
         private const double RoomDialInterval = 0.25;
 
-        private ulong  _roomOwner;       // the room's owner as last seen, by platform id; 0 = none yet
-        private uint   _roomOwnerPeer;
-        private bool   _roomOwnerKnown;
-        private bool   _outOfRoom;       // left the room's session or was put out of it: back only on Reconnect
-        private bool   _rejoinRoom;      // Reconnect asked: the next session joins the room's
-        private bool   _roomDialStopped; // explicit refusal/incompatibility: stop retrying room dials
+        private ulong _roomOwner;       // the room's owner as last seen, by platform id; 0 = none yet
+        private uint _roomOwnerPeer;
+        private bool _roomOwnerKnown;
+        private bool _outOfRoom;       // left the room's session or was put out of it: back only on Reconnect
+        private bool _rejoinRoom;      // Reconnect asked: the next session joins the room's
+        private bool _roomDialStopped; // explicit refusal/incompatibility: stop retrying room dials
         private double _roomDialAt;
-        private uint   _migratingFrom;
+        private uint _migratingFrom;
 
         private ITransportRoom Room => _given is ITransportRoom { InRoom: true } room ? room : null;
 
         private static ITransportRoom PeerRoom(SandboxLaunchData d) => d.Mode == NetworkStartMode.Peer && d.Transport is ITransportRoom { InRoom: true } room ? room : null;
-        private static bool           OwnsRoom(ITransportRoom room, SandboxLaunchData d)
+        private static bool OwnsRoom(ITransportRoom room, SandboxLaunchData d)
             => room.RoomOwner != 0 && room.RoomOwner == (d.Transport is ITransportIdentity platform ? platform.LocalIdentity : 0);
 
         private bool TryRoomSession(SandboxLaunchData d, out NetickConfig session, out int[] strides, out byte[] core)
@@ -807,7 +813,7 @@ namespace Netick.Unity
             _roomDialStopped = false;
             if (IsAwaitingSession && StartMode == NetworkStartMode.Client)
             {
-                _roomOwner  = room.RoomOwner;
+                _roomOwner = room.RoomOwner;
                 _roomDialAt = _frameTime + RoomDialInterval;
                 room.ConnectToRoom(everyone: false);
             }
@@ -868,12 +874,21 @@ namespace Netick.Unity
             {
                 if (!_roomOwnerKnown)
                     ResolveRoomOwner();
+                if (IsMigratingHost && !IsSessionHost && CanMigrate && roomOwner == RoomSelf)
+                {
+                    LogLifecycle($"The room's owner is now this member: migrating from host peer {_migratingFrom}.");
+                    Migrate(NetworkPlayerId.FromNative(_migratingFrom), becomeHost: true);
+                    return;
+                }
+
                 RetryRoomDial(room);
                 return;
             }
 
-            uint lost  = _roomOwnerPeer;
+            uint lost = _roomOwnerPeer;
             bool known = _roomOwnerKnown;
+            if (!known && !IsMigratingHost && StartMode == NetworkStartMode.Client && _hostConn != NetickWorld.InvalidConnection)
+                (lost, known) = (_hostPeer, true);
             _roomOwner = roomOwner;
             ResolveRoomOwner();
             bool me = roomOwner == RoomSelf;
@@ -931,7 +946,7 @@ namespace Netick.Unity
                 return;
             if (_roomOwner == RoomSelf)
             {
-                _roomOwnerPeer  = Self;
+                _roomOwnerPeer = Self;
                 _roomOwnerKnown = !_awaitingPeerId;
                 return;
             }
@@ -942,7 +957,7 @@ namespace Netick.Unity
             while (_conns.NextConnection(ref cursor, out int connection, out uint peer, out _))
                 if (platform.TryGetRemoteIdentity(connection, out ulong id) && id == _roomOwner)
                 {
-                    _roomOwnerPeer  = peer;
+                    _roomOwnerPeer = peer;
                     _roomOwnerKnown = true;
                     return;
                 }
@@ -951,8 +966,8 @@ namespace Netick.Unity
         // Host migration: the session (NetickSession) runs it and the host's snapshots; the sandbox does the engine's part.
         // Non-RPC messages start with a word no batch does, [0][0][kind][0]: NetickSession.SnapshotPartKind carries snapshots.
 
-        internal const byte UserData     = 2;
-        internal const int  SystemHeader = 4;
+        internal const byte UserData = 2;
+        internal const int SystemHeader = 4;
 
         private NativeBytes _partOut;
 
@@ -1079,7 +1094,7 @@ namespace Netick.Unity
                 (IsServer, Mode) = (true, "Host (migrated)");
                 if (_conditionsFromEditorDefault && !Network.EditorStartConditionsForServers && _simulated != null)
                 {
-                    _simulated.Conditions        = new NetworkConditions();
+                    _simulated.Conditions = new NetworkConditions();
                     _conditionsFromEditorDefault = false;
                 }
 
@@ -1110,7 +1125,7 @@ namespace Netick.Unity
         }
 
         private Tick _hostTimelineSeen = Tick.Invalid;
-        private int  _hostTimelineAhead;
+        private int _hostTimelineAhead;
 
         /// <summary>Each frame on a host-client client: where the host's timeline is against this world's ticks, kept from the host's newest
         /// tick, so a successor counts on from the host's ticks. A predicting client is on it already, at the tick it predicted.</summary>
@@ -1119,7 +1134,7 @@ namespace Netick.Unity
             Tick newest = HostTick;
             if (!newest.IsValid || newest == _hostTimelineSeen)
                 return;
-            _hostTimelineSeen  = newest;
+            _hostTimelineSeen = newest;
             _hostTimelineAhead = (HasPrediction ? _sim.SteppedTick : newest) - World.Tick;
         }
 
@@ -1184,14 +1199,14 @@ namespace Netick.Unity
 
         private static class SessionSettings
         {
-            private const int  MaxLayers = 64;
-            private const byte AreasOn   = 1, PerPeerRates = 2, LagCompensation = 4;
-            private const int  OwnBytes  = 48;
+            private const int MaxLayers = 64;
+            private const byte AreasOn = 1, PerPeerRates = 2, LagCompensation = 4;
+            private const int OwnBytes = 48;
 
             internal static byte[] Write(NetickWorld world, NetickConfig session, int[] inputStrides)
             {
                 int layers = session.AoICellSizes != null ? Math.Min(session.AoICellSizes.Length, MaxLayers) : 0;
-                var own    = new byte[OwnBytes + layers * 12];
+                var own = new byte[OwnBytes + layers * 12];
                 own[0] = (byte)((session.EnableAreaOfInterest ? AreasOn : 0) | (session.PerPeerRates ? PerPeerRates : 0) |
                                 (session.EnableLagCompensation ? LagCompensation : 0));
                 PutInt(own, 4, session.MaxAdditiveScenes);
@@ -1206,17 +1221,17 @@ namespace Netick.Unity
                 for (int l = 0; l < layers; l++)
                     PutVector(own, OwnBytes + l * 12, session.AoICellSizes[l]);
                 int[] strides = inputStrides ?? Array.Empty<int>();
-                var   fields  = new NetickSessionFields
+                var fields = new NetickSessionFields
                 {
-                    HostMigration             = session.HostMigration,
-                    ForwardInput              = session.ForwardInput,
-                    Authoritative             = session.Authoritative,
-                    MigrationSnapshotSeconds  = session.MigrationSnapshotSeconds,
+                    HostMigration = session.HostMigration,
+                    ForwardInput = session.ForwardInput,
+                    Authoritative = session.Authoritative,
+                    MigrationSnapshotSeconds = session.MigrationSnapshotSeconds,
                     MigrationReconnectSeconds = session.MigrationReconnectSeconds,
-                    MigrationWaitSeconds      = session.MigrationWaitSeconds,
-                    SyncDivisor               = session.SyncDivisor,
+                    MigrationWaitSeconds = session.MigrationWaitSeconds,
+                    SyncDivisor = session.SyncDivisor,
                 };
-                var   bytes   = new byte[NetickSessionSettings.Bytes(strides.Length / 2, own.Length)];
+                var bytes = new byte[NetickSessionSettings.Bytes(strides.Length / 2, own.Length)];
                 if (!NetickSessionSettings.Write(bytes, world, fields, strides, own))
                     throw new InvalidOperationException("The world could not write its session settings.");
                 return bytes;
@@ -1233,7 +1248,7 @@ namespace Netick.Unity
                 int additive = GetInt(own, 4), layers = GetInt(own, 32);
                 if (additive < 0 || additive > 256 || layers < 0 || layers > MaxLayers || own.Length != OwnBytes + layers * 12)
                     return false;
-                int count   = NetickSessionSettings.InputStrideCount(table);
+                int count = NetickSessionSettings.InputStrideCount(table);
                 var strides = new int[count * 2];
                 for (int k = 0; k < count; k++)
                 {
@@ -1242,41 +1257,41 @@ namespace Netick.Unity
                         return false;
                 }
 
-                adopted                               = NetickConfig.CopyOf(local);
-                adopted.HostMigration                 = fields.HostMigration;
-                adopted.ForwardInput                  = fields.ForwardInput;
-                adopted.Authoritative                 = fields.Authoritative;
-                adopted.MigrationSnapshotSeconds      = fields.MigrationSnapshotSeconds;
-                adopted.MigrationReconnectSeconds     = fields.MigrationReconnectSeconds;
-                adopted.MigrationWaitSeconds          = fields.MigrationWaitSeconds;
-                adopted.SyncDivisor                   = fields.SyncDivisor;
-                adopted.MaxAdditiveScenes             = additive;
-                adopted.EnableAreaOfInterest          = (flags & AreasOn) != 0;
-                adopted.PerPeerRates                  = (flags & PerPeerRates) != 0;
-                adopted.CustomInterestGroupCount      = GetInt(own, 8);
-                adopted.AoIWorldSize                  = GetVector(own, 12);
-                adopted.FullRateDistance              = GetFloat(own, 24);
-                adopted.MaxDivisor                    = GetInt(own, 28);
-                adopted.EnableLagCompensation         = (flags & LagCompensation) != 0;
-                adopted.MaxRewindTime                 = GetFloat(own, 36);
-                adopted.SnapshotPairsToCover          = GetInt(own, 40);
+                adopted = NetickConfig.CopyOf(local);
+                adopted.HostMigration = fields.HostMigration;
+                adopted.ForwardInput = fields.ForwardInput;
+                adopted.Authoritative = fields.Authoritative;
+                adopted.MigrationSnapshotSeconds = fields.MigrationSnapshotSeconds;
+                adopted.MigrationReconnectSeconds = fields.MigrationReconnectSeconds;
+                adopted.MigrationWaitSeconds = fields.MigrationWaitSeconds;
+                adopted.SyncDivisor = fields.SyncDivisor;
+                adopted.MaxAdditiveScenes = additive;
+                adopted.EnableAreaOfInterest = (flags & AreasOn) != 0;
+                adopted.PerPeerRates = (flags & PerPeerRates) != 0;
+                adopted.CustomInterestGroupCount = GetInt(own, 8);
+                adopted.AoIWorldSize = GetVector(own, 12);
+                adopted.FullRateDistance = GetFloat(own, 24);
+                adopted.MaxDivisor = GetInt(own, 28);
+                adopted.EnableLagCompensation = (flags & LagCompensation) != 0;
+                adopted.MaxRewindTime = GetFloat(own, 36);
+                adopted.SnapshotPairsToCover = GetInt(own, 40);
                 adopted.LagCompensationAlphaPrecision = GetFloat(own, 44);
-                adopted.AoICellSizes                  = new Vector3[layers];
+                adopted.AoICellSizes = new Vector3[layers];
                 for (int l = 0; l < layers; l++)
                     adopted.AoICellSizes[l] = GetVector(own, OwnBytes + l * 12);
                 inputStrides = strides;
-                core         = coreBytes.ToArray();
+                core = coreBytes.ToArray();
                 return true;
             }
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            private static void  PutInt(Span<byte> s, int at, int v)     => BinaryPrimitives.WriteInt32LittleEndian(s.Slice(at), v);
+            private static void PutInt(Span<byte> s, int at, int v) => BinaryPrimitives.WriteInt32LittleEndian(s.Slice(at), v);
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            private static int   GetInt(ReadOnlySpan<byte> s, int at)    => BinaryPrimitives.ReadInt32LittleEndian(s.Slice(at));
+            private static int GetInt(ReadOnlySpan<byte> s, int at) => BinaryPrimitives.ReadInt32LittleEndian(s.Slice(at));
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            private static void  PutFloat(Span<byte> s, int at, float v) => BinaryPrimitives.WriteInt32LittleEndian(s.Slice(at), BitConverter.SingleToInt32Bits(v));
+            private static void PutFloat(Span<byte> s, int at, float v) => BinaryPrimitives.WriteInt32LittleEndian(s.Slice(at), BitConverter.SingleToInt32Bits(v));
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            private static float GetFloat(ReadOnlySpan<byte> s, int at)  => BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(s.Slice(at)));
+            private static float GetFloat(ReadOnlySpan<byte> s, int at) => BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(s.Slice(at)));
 
             private static void PutVector(Span<byte> s, int at, Vector3 v)
             {
