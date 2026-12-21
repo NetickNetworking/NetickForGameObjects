@@ -431,6 +431,12 @@ namespace Netick.Unity
         public static NetworkSandbox StartAsClient(INetworkTransport transport, int port, GameObject sandboxPrefab = null, NetickConfig config = null)
             => FromConfig(config, NetworkStartMode.Client, transport, port, sandboxPrefab);
 
+        /// <summary>Peer from the project's config (<see cref="NetickConfig.Default"/>), or from <paramref name="config"/>,
+        /// in the room <paramref name="transport"/> is in (<see cref="ITransportRoom"/>). The room's owner hosts the session
+        /// and gives the other members their peer ids.</summary>
+        public static NetworkSandbox StartAsPeer(INetworkTransport transport, int port = 0, GameObject sandboxPrefab = null, NetickConfig config = null)
+            => FromConfig(config, NetworkStartMode.Peer, transport, port, sandboxPrefab);
+
         /// <summary>Spectator from the project's config, or from <paramref name="config"/>: a client that watches
         /// (<see cref="NetworkSandbox.IsSpectator"/>).</summary>
         public static NetworkSandbox StartAsSpectator(INetworkTransport transport, int port, GameObject sandboxPrefab = null, NetickConfig config = null)
@@ -456,6 +462,11 @@ namespace Netick.Unity
         /// <summary>Client over a transport asset, a pure dialer, from the project's config or from <paramref name="config"/>.</summary>
         public static NetworkSandbox StartAsClient(NetworkTransportProvider transport, GameObject sandboxPrefab = null, NetickConfig config = null)
             => StartAsClient(Make(transport), 0, sandboxPrefab, config);
+
+        /// <summary>Peer over a transport asset, from the project's config or from <paramref name="config"/>,
+        /// in the room its transport is in (<see cref="ITransportRoom"/>).</summary>
+        public static NetworkSandbox StartAsPeer(NetworkTransportProvider transport, int port = 0, GameObject sandboxPrefab = null, NetickConfig config = null)
+            => StartAsPeer(Make(transport), port, sandboxPrefab, config);
 
         /// <summary>Client over a transport asset that dials <paramref name="address"/>:<paramref name="port"/> at once.</summary>
         public static NetworkSandbox StartAsClient(NetworkTransportProvider transport, string address, int port, GameObject sandboxPrefab = null, NetickConfig config = null)
