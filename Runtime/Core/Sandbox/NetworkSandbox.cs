@@ -933,7 +933,7 @@ namespace Netick.Unity
 
         /// <summary>Begin a session: with <paramref name="joined"/>, the settings, input strides and core settings of a session this member joins; null
         /// begins one of its own.</summary>
-        private void BeginSession(NetickConfig joined, int[] strides, ReadOnlySpan<byte> session, uint assignedPeer, bool sessionHost)
+        private void BeginSession(NetickConfig joined, int[] strides, ReadOnlySpan<byte> session, uint assignedPeer, bool sessionHost, uint assignedEpoch = 0)
         {
             bool wasAwaiting = IsAwaitingSession;
             try
@@ -961,6 +961,8 @@ namespace Netick.Unity
                 // It wraps within the core's range: only a peer that saw this one 2047 sessions ago could mistake it.
                 if (_occupancy > 0)
                     cfg.LocalEpoch = 1 + (cfg.LocalEpoch + _occupancy - 1) % LaterOccupancies;
+                if (assignedEpoch > 0 && assignedEpoch <= LaterOccupancies && assignedEpoch > cfg.LocalEpoch)
+                    cfg.LocalEpoch = assignedEpoch;
                 if (d.Mode == NetworkStartMode.Replay)
                     FitRecording(ref cfg, d.ReplayReader != null ? d.ReplayReader.Info : d.ReplayClip.Info);
                 if (d.Mode == NetworkStartMode.Client && c.Predict)

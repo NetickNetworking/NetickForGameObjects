@@ -20,6 +20,8 @@ namespace Netick
         /// <summary>Who the member is across connections; 0 for a row never used.</summary>
         public ulong             Identity;
         public NetickMemberFlags Flags;
+        /// <summary>Next occupancy epoch for this peer slot (0 on first occupancy, bumped when it departs).</summary>
+        public uint              Epoch;
 
         /// <summary>The object the member chose to play, by its net id's local index and generation; 0 for none.</summary>
         public uint ChoiceIndex, ChoiceGeneration;
@@ -40,7 +42,9 @@ namespace Netick
 
         public const int RowWords = 5;
 
-        private const int Flags = 2, Choice = 3;
+        private const int  Flags     = 2, Choice = 3;
+        private const int  FlagMask  = 0xFFFF;
+        private const uint EpochMask = 0x7FFu;   // 11-bit occupancy epoch (1..2047 after first departure)
 
         /// <summary>State bytes of a table for <paramref name="maxPeers"/> peer ids.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -72,11 +76,17 @@ namespace Netick
             return new NetickMember
             {
                 Identity         = (uint)row[0] | ((ulong)(uint)row[1] << 32),
-                Flags            = (NetickMemberFlags)row[Flags],
+                Flags            = (NetickMemberFlags)(row[Flags] & FlagMask),
+                Epoch            = ((uint)row[Flags] >> 16) & EpochMask,
                 ChoiceIndex      = (uint)row[Choice],
                 ChoiceGeneration = (uint)row[Choice + 1]
             };
         }
+
+        /// <summary>Occupancy epoch stored in <paramref name="peer"/>'s row; 0 before its first departure.</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static uint EpochOf(ReadOnlySpan<int> table, uint peer)
+            => peer < (uint)Rows(table) ? (((uint)table[(int)peer * RowWords + Flags] >> 16) & EpochMask) : 0u;
 
         /// <summary>Set who holds <paramref name="peer"/>'s row. A new identity drops the last one's choice.</summary>
         public static void Set(Span<int> table, uint peer, ulong identity, NetickMemberFlags flags)
@@ -86,9 +96,13 @@ namespace Netick
             Span<int> row = table.Slice((int)peer * RowWords, RowWords);
             if (((uint)row[0] | ((ulong)(uint)row[1] << 32)) != identity)
                 row[Choice] = row[Choice + 1] = 0;
+            int  was   = row[Flags];
+            uint epoch = ((uint)was >> 16) & EpochMask;
+            if ((was & (int)NetickMemberFlags.Present) != 0 && (flags & NetickMemberFlags.Present) == 0)
+                epoch = 1u + (epoch % EpochMask);
             row[0]     = (int)(uint)identity;
             row[1]     = (int)(uint)(identity >> 32);
-            row[Flags] = (int)flags;
+            row[Flags] = ((int)flags & FlagMask) | (int)(epoch << 16);
         }
 
         /// <summary>The member left. Its identity stays, so it gets the same peer id back if it returns, and so
@@ -97,8 +111,12 @@ namespace Netick
         {
             if (peer >= (uint)Rows(table))
                 return;
-            Span<int> row = table.Slice((int)peer * RowWords, RowWords);
-            row[Flags]  &= (int)NetickMemberFlags.Kicked;
+            Span<int> row   = table.Slice((int)peer * RowWords, RowWords);
+            int       was   = row[Flags];
+            uint      epoch = ((uint)was >> 16) & EpochMask;
+            if ((was & (int)NetickMemberFlags.Present) != 0)
+                epoch = 1u + (epoch % EpochMask);
+            row[Flags]  = (was & (int)NetickMemberFlags.Kicked) | (int)(epoch << 16);
             row[Choice] = row[Choice + 1] = 0;
         }
 

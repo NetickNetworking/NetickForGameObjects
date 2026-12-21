@@ -660,11 +660,13 @@ namespace Netick.Unity
         }
 
         /// <summary>The world's peer id is fixed when it is made, and nothing has used this one yet: make it again with the id the session host gave.</summary>
-        private void AdoptPeerId(uint peer)
+        private void AdoptPeerId(uint peer, uint epoch = 0)
         {
             _awaitingPeerId = false;
             NetickConfigData cfg = CoreConfig;
             cfg.LocalPeer = peer;
+            if (epoch > 0 && epoch <= LaterOccupancies && epoch > cfg.LocalEpoch)
+                cfg.LocalEpoch = epoch;
             _sim.ReleaseInputs();
             World.Dispose();
             CoreConfig       = cfg;

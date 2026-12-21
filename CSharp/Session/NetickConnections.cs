@@ -44,6 +44,7 @@ namespace Netick
         public NetickConnectionEventType Type;
         public int                       Connection;   // the transport's connection id
         public uint                      Peer;
+        public uint                      Epoch;        // SettingsArrived / PeerIdAssigned: occupancy epoch for the peer slot
         public long                      Conn;         // the world's connection
         public ulong                     Identity;
         public NetickHelloRole           Role;
@@ -278,8 +279,8 @@ namespace Netick
                         return;
                     }
                 case NetickControlKind.AssignPeerId:
-                    NetickControl.TryReadAssignPeerId(data, out uint assigned);
-                    PeerIdArrived(i, assigned);
+                    NetickControl.TryReadAssignPeerId(data, out uint assigned, out uint assignedEpoch);
+                    PeerIdArrived(i, assigned, assignedEpoch);
                     return;
                 case NetickControlKind.Bye:
                     if (E(i)->Stage == Stage.Admitted)
@@ -294,8 +295,8 @@ namespace Netick
                         KickedOut(kick);
                     return;
                 case NetickControlKind.Session:
-                    NetickControl.TryReadSession(data, out uint peer, out ReadOnlySpan<byte> settings);
-                    SettingsArrived(i, peer, settings);
+                    NetickControl.TryReadSession(data, out uint peer, out ReadOnlySpan<byte> settings, out uint sessionEpoch);
+                    SettingsArrived(i, peer, sessionEpoch, settings);
                     return;
             }
 
@@ -965,8 +966,11 @@ namespace Netick
             }
 
             if (Admit(i) && wantsId)
-                SendPeerId(connection, E(i)->Peer);
+                SendPeerId(connection, E(i)->Peer, PeerEpoch(E(i)->Peer));
         }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private uint PeerEpoch(uint peer) => HasWorld() ? NetickMembers.EpochOf(NetickMembers.Read(World, Members), peer) : 0u;
 
         private int AdmittedCount()
         {
@@ -1010,10 +1014,11 @@ namespace Netick
             bool wantsId      = (E(i)->Flags & NetickHelloFlags.WantsPeerId) != 0;
             if (wantsId)
                 E(i)->Peer = FreePeerId(E(i)->Identity);
+            uint epoch = PeerEpoch(E(i)->Peer);
             if (takesSession)
-                SendSession(connection, wantsId ? E(i)->Peer : 0);
+                SendSession(connection, wantsId ? E(i)->Peer : 0, epoch);
             else if (wantsId)
-                SendPeerId(connection, E(i)->Peer);
+                SendPeerId(connection, E(i)->Peer, epoch);
             Admit(i);
         }
 
@@ -1116,24 +1121,24 @@ namespace Netick
             Send(connection, rejection);
         }
 
-        private void SendPeerId(int connection, uint peer)
+        private void SendPeerId(int connection, uint peer, uint epoch)
         {
             Span<byte> m = stackalloc byte[NetickControl.AssignBytes];
-            NetickControl.WriteAssignPeerId(m, peer);
+            NetickControl.WriteAssignPeerId(m, peer, epoch);
             Send(connection, m);
         }
 
-        private void SendSession(int connection, uint peer)
+        private void SendSession(int connection, uint peer, uint epoch)
         {
             int        bytes   = NetickControl.SessionBytes(_settings.Length);
             var        scratch = new NativeBytes();
             Span<byte> message = scratch.Resize(bytes);
-            NetickControl.WriteSession(message, peer, _settings.Span);
+            NetickControl.WriteSession(message, peer, _settings.Span, epoch);
             Send(connection, message);
             scratch.Free();
         }
 
-        private void SettingsArrived(int i, uint peer, ReadOnlySpan<byte> settings)
+        private void SettingsArrived(int i, uint peer, uint epoch, ReadOnlySpan<byte> settings)
         {
             if (HasWorld() || !Waiting(i) || E(i)->Held != Held.ServerHello)
                 return;   // only a member waiting for its session, from the server it greeted
@@ -1143,10 +1148,12 @@ namespace Netick
                 return;
             }
 
-            Event(NetickConnectionEventType.SettingsArrived, E(i)->Connection, settings).Peer = peer;
+            ref NetickConnectionEvent ev = ref Event(NetickConnectionEventType.SettingsArrived, E(i)->Connection, settings);
+            ev.Peer  = peer;
+            ev.Epoch = epoch;
         }
 
-        private void PeerIdArrived(int i, uint peer)
+        private void PeerIdArrived(int i, uint peer, uint epoch)
         {
             if (!AwaitingPeerId || E(i)->Held != Held.WaitsForId || (E(i)->Flags & NetickHelloFlags.SessionHost) == 0)
                 return;   // only the session host hands out ids
@@ -1158,7 +1165,9 @@ namespace Netick
                 return;
             }
 
-            Event(NetickConnectionEventType.PeerIdAssigned, connection).Peer = peer;
+            ref NetickConnectionEvent ev = ref Event(NetickConnectionEventType.PeerIdAssigned, connection);
+            ev.Peer  = peer;
+            ev.Epoch = epoch;
         }
 
         private bool FromSessionHost(int i)

@@ -201,22 +201,29 @@ namespace Netick
             return true;
         }
 
-        public static bool WriteAssignPeerId(Span<byte> destination, uint peer)
+        public static bool WriteAssignPeerId(Span<byte> destination, uint peer, uint epoch = 0)
         {
             if (destination.Length != AssignBytes)
                 return false;
             destination[0] = AssignByte;
-            destination[1] = destination[2] = destination[3] = 0;
+            destination[1] = (byte)epoch;
+            destination[2] = (byte)(epoch >> 8);
+            destination[3] = 0;
             BinaryPrimitives.WriteUInt32LittleEndian(destination.Slice(4), peer);
             return true;
         }
 
-        public static bool TryReadAssignPeerId(ReadOnlySpan<byte> message, out uint peer)
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static bool TryReadAssignPeerId(ReadOnlySpan<byte> message, out uint peer) => TryReadAssignPeerId(message, out peer, out _);
+
+        public static bool TryReadAssignPeerId(ReadOnlySpan<byte> message, out uint peer, out uint epoch)
         {
-            peer = 0;
+            peer  = 0;
+            epoch = 0;
             if (Kind(message) != NetickControlKind.AssignPeerId)
                 return false;
-            peer = BinaryPrimitives.ReadUInt32LittleEndian(message.Slice(4));
+            epoch = (uint)(message[1] | (message[2] << 8));
+            peer  = BinaryPrimitives.ReadUInt32LittleEndian(message.Slice(4));
             return true;
         }
 
@@ -253,24 +260,32 @@ namespace Netick
         public static int SessionBytes(int settingsBytes) => SessionHeader + settingsBytes;
 
         /// <summary>A session host's answer to a preflight: the peer id it gave the member (0 for the member's
-        /// own), then the session's settings (<see cref="NetickSessionSettings"/>).</summary>
-        public static bool WriteSession(Span<byte> destination, uint peer, ReadOnlySpan<byte> settings)
+        /// own), the slot's occupancy epoch, then the session's settings (<see cref="NetickSessionSettings"/>).</summary>
+        public static bool WriteSession(Span<byte> destination, uint peer, ReadOnlySpan<byte> settings, uint epoch = 0)
         {
             if (destination.Length != SessionBytes(settings.Length))
                 return false;
             destination[0] = SessionByte;
-            destination[1] = destination[2] = destination[3] = 0;
+            destination[1] = (byte)epoch;
+            destination[2] = (byte)(epoch >> 8);
+            destination[3] = 0;
             BinaryPrimitives.WriteUInt32LittleEndian(destination.Slice(4), peer);
             settings.CopyTo(destination.Slice(SessionHeader));
             return true;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static bool TryReadSession(ReadOnlySpan<byte> message, out uint peer, out ReadOnlySpan<byte> settings)
+            => TryReadSession(message, out peer, out settings, out _);
+
+        public static bool TryReadSession(ReadOnlySpan<byte> message, out uint peer, out ReadOnlySpan<byte> settings, out uint epoch)
         {
             peer     = 0;
             settings = default;
+            epoch    = 0;
             if (Kind(message) != NetickControlKind.Session)
                 return false;
+            epoch    = (uint)(message[1] | (message[2] << 8));
             peer     = BinaryPrimitives.ReadUInt32LittleEndian(message.Slice(4));
             settings = message.Slice(SessionHeader);
             return true;
