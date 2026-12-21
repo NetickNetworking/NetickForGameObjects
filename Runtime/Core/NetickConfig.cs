@@ -28,11 +28,9 @@ namespace Netick.Unity
                  "ticks, and at least one. After a longer hitch the rest are dropped, not caught up. Default: 0.2")]
         [Range(0.001f, 1f)] public float MaxAllowedTimestep = 0.2f;
 
-        [Tooltip("Connections one sandbox can hold: on a server or host, the clients that can be connected at once. Lower is cheaper. At most 2048. Default: 64")]
-        [FormerlySerializedAs("MaxPlayers")]
-        [Min(1)] public int    MaxConnections              = 64;
-        [Tooltip("Peer ids run from 0 to one less than this; the server is 0. Must be greater than Max Connections. At most 65536. A client takes it from its server. Default: 65")]
-        [Min(2)] public int    MaxPeers                    = 65;
+        [Tooltip("Maximum players the session can hold (on a host, this includes the host itself; on a dedicated server, the maximum connected clients). At most 2048. A client takes it from its server. Default: 64")]
+        [FormerlySerializedAs("MaxConnections")]
+        [Min(1)] public int    MaxPlayers                  = 64;
         [Tooltip("Network objects alive at once, across all peers. At most 16777216. A client takes it from its server. Default: 1024")]
         [Min(1)] public int    MaxObjects                  = 1024;
         [Tooltip("Largest datagram, in bytes. Keep it under the smallest path MTU you expect. At most 65507, the largest UDP payload. A client takes it from its server. Default: 1000")]
@@ -57,7 +55,7 @@ namespace Netick.Unity
         [FormerlySerializedAs("AllocatorMetaBlockSize")]
         [Min(4096)] public int MetaAllocatorBlockSize      = 524288;
 
-        internal const int MaxConnectionsCap = 2048, MaxPeersCap = 1 << 16, MaxObjectsCap = 1 << 24, MaxDatagramBytesCap = 65507,
+        internal const int MaxPlayersCap = 2048, MaxObjectsCap = 1 << 24, MaxDatagramBytesCap = 65507,
                            MaxStateBytesPerTickCap = 1 << 20, MaxReliableMessageBytesCap = 1 << 20, ReliableBufferBytesCap = 1 << 26,
                            MaxReliableFragmentsPerTickCap = 256, AllocatorBlockCap = 1 << 26;
 
@@ -239,6 +237,16 @@ namespace Netick.Unity
             return c;
         }
 
+        /// <summary>Core connection capacity for <paramref name="mode"/> derived from <see cref="MaxPlayers"/>.</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal int CoreMaxConnections(NetworkStartMode mode) => mode switch
+        {
+            NetworkStartMode.Server => Math.Max(1, MaxPlayers),
+            NetworkStartMode.Client when !HostMigration => 1,
+            NetworkStartMode.SinglePlayer or NetworkStartMode.Replay => 1,
+            _ => Math.Max(1, MaxPlayers - 1),
+        };
+
         /// <summary>The core's settings for a sandbox of <paramref name="mode"/>. <paramref name="localPeer"/> is a client's or peer's
         /// id, and a migratable host's; an Invalid one is 0.</summary>
         internal NetickConfigData CoreConfig(NetworkStartMode mode, NetworkPlayerId localPeer)
@@ -261,8 +269,8 @@ namespace Netick.Unity
             c.Relay                       = relay;
             c.Interpolation               = true;
             c.TickRate                    = TickRate;
-            c.MaxPeers                    = MaxPeers;
-            c.MaxConnections              = MaxConnections;
+            c.MaxPeers                    = Math.Max(1, MaxPlayers) + 1;
+            c.MaxConnections              = CoreMaxConnections(mode);
             c.MaxEntities                 = MaxObjects;
             c.MtuBytes                    = MaxDatagramBytes;
             c.MaxStateBytesPerTick        = MaxStateBytesPerTick;
@@ -281,7 +289,7 @@ namespace Netick.Unity
         internal void TakeCore(in NetickConfigData core)
         {
             TickRate                    = core.TickRate > 0 ? core.TickRate : 60;
-            MaxPeers                    = core.MaxPeers;
+            MaxPlayers                  = Math.Max(1, core.MaxPeers - 1);
             MaxObjects                  = core.MaxEntities;
             MaxDatagramBytes            = core.MtuBytes;
             MaxStateBytesPerTick        = core.MaxStateBytesPerTick > 0 ? core.MaxStateBytesPerTick : core.MtuBytes;
@@ -301,8 +309,6 @@ namespace Netick.Unity
                     problems.Add($"Prefab '{Prefabs[i].name}' is listed twice.");
                 else if (Prefabs[i].transform.parent != null)
                     problems.Add($"'{Prefabs[i].name}' is nested in '{Prefabs[i].transform.root.name}': list the prefab's root, which spawns it.");
-            if (MaxConnections >= MaxPeers)
-                problems.Add("Max Peers must be greater than Max Connections: every connection needs a peer id, and so does this sandbox.");
             if (PhysicsPrediction && !Predict)
                 problems.Add("Physics Prediction has no effect without Predict.");
             if (PhysicsPrediction && PhysicsType == PhysicsType.None)
@@ -348,7 +354,7 @@ namespace Netick.Unity
                 return true;
             }
 
-            refusal = refusal.Replace("MaxEntities", "Max Objects").Replace("MaxPeers", "Max Peers").Replace("MaxConnections", "Max Connections")
+            refusal = refusal.Replace("MaxEntities", "Max Objects").Replace("MaxPeers", "Max Players").Replace("MaxConnections", "Max Players")
                              .Replace("MaxGroups", "interest groups").Replace("MtuBytes", "Max Datagram Bytes")
                              .Replace("MaxStateBytesPerTick", "Max State Bytes Per Tick")
                              .Replace("ReliableMaxMsgBytes", "Max Reliable Message Bytes")

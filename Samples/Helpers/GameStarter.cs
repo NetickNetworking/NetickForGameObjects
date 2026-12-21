@@ -120,13 +120,13 @@ namespace Netick.Samples
         private Texture2D                                       _normal, _hover, _selected;
         private GUIStyle                                        _button, _chosen, _label, _small, _field;
 
-        private static readonly List<GameStarter> _enabled       = new();   // the first shows the panel
+        private static readonly List<GameStarter> _enabled = new();   // the first shows the panel
         internal static float                     TopRightBottom;
         /// <summary>True while a starter is drawing its running-sandboxes panel in the top-right corner.</summary>
         public static bool IsDrawingRunningPanel { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => TopRightBottom > 0f; }
-        private static readonly string[]          Tabs           = { "Start", "Rooms" };
-        private static readonly string[]          RoomTopologies = { "Host + Clients", "P2P" };
-        private const float                       Margin         = 27f, Top = 20f, Column = 200f, Row = 20f, Gap = 5f;
+        private static readonly string[] Tabs           = { "Start", "Rooms" };
+        private static readonly string[] RoomTopologies = { "Host + Clients", "P2P" };
+        private const float              Margin         = 27f, Top = 20f, Column = 200f, Row = 20f, Gap = 5f;
 
         /// <summary>Prefabs in place of the config's, passed to every sandbox; empty keeps the config's. Fill it before the first start.</summary>
         public List<NetworkObject> Prefabs => _prefabs;
@@ -322,12 +322,12 @@ namespace Netick.Samples
             launch.Name = member.Name;
             // A member that may become host keeps its room id as its peer id; without migration a host-client host gives them.
             NetickConfig config   = Config;
-            int          maxPeers = config != null ? config.MaxPeers : 65;
+            int          maxPeers = config != null ? Math.Max(1, config.MaxPlayers) + 1 : 65;
             if (peers || (config != null && config.HostMigration))
             {
                 if (member.MemberId >= (uint)maxPeers)
                 {
-                    NetickLogger.LogError($"[Netick] {member.Name} has id {member.MemberId} in room '{member.RoomName}', beyond Max Peers ({maxPeers}). Use a new room.");
+                    NetickLogger.LogError($"[Netick] {member.Name} has id {member.MemberId} in room '{member.RoomName}', beyond Max Players ({maxPeers - 1}). Use a new room.");
                     member.Leave();
                     return;
                 }

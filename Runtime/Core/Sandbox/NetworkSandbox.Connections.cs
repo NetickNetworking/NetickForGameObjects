@@ -419,6 +419,7 @@ namespace Netick.Unity
             _conns.ApplicationProtocol = CoreConfig.ApplicationProtocol;
             _conns.TimeoutSeconds      = CompatibilityTimeoutSeconds;
             _conns.MaxPeers            = MaxPeerIds;
+            _conns.MaxConnections      = CoreConfig.MaxConnections;
             _conns.World               = World;
             _conns.Members             = _members;
         }
@@ -717,7 +718,7 @@ namespace Netick.Unity
             if (!ConnectSession())
                 _resetRequested = true;
             else
-                LogLifecycle($"Joined with the server's settings: {TickRate:0} ticks a second, up to {CoreConfig.MaxPeers} peers.");
+                LogLifecycle($"Joined with the server's settings: {TickRate:0} ticks a second, up to {_settings.MaxPlayers} players.");
         }
 
         private void PollForSession()
@@ -849,7 +850,7 @@ namespace Netick.Unity
                 return;
             }
 
-            LogLifecycle(joined ? $"Joined with the room's settings: {TickRate:0} ticks a second, up to {CoreConfig.MaxPeers} peers." : "Began the room's session with this peer's settings.");
+            LogLifecycle(joined ? $"Joined with the room's settings: {TickRate:0} ticks a second, up to {_settings.MaxPlayers} players." : "Began the room's session with this peer's settings.");
             InRoom(room);
         }
 

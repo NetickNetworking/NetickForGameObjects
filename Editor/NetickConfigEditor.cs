@@ -49,8 +49,7 @@ namespace Netick.Unity.Editor
                     var divisor = Find("SyncDivisor");
                     NetickEditorGUI.Field(target, divisor, "Sync Divisor",
                                           $"{divisor.tooltip}\n\nSend rate: {settings.TickRate / (float)Mathf.Max(1, divisor.intValue):0.##} updates per second.");
-                    Field("MaxConnections", "Max Connections", NetickConfig.MaxConnectionsCap);
-                    Field("MaxPeers", "Max Peers", NetickConfig.MaxPeersCap);
+                    Field("MaxPlayers", "Max Players", NetickConfig.MaxPlayersCap);
                     Field("MaxObjects", "Max Objects", NetickConfig.MaxObjectsCap);
                     Field("Authoritative", "Authoritative");
                     Field("Predict", "Predict");

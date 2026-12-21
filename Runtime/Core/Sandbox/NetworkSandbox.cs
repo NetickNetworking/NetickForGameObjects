@@ -946,7 +946,11 @@ namespace Netick.Unity
                 if (join && !NetickWorld.ReadSessionConfig(ref cfg, session))
                     throw new InvalidOperationException("This sandbox cannot hold its session's settings.");
                 if (join)
+                {
                     c.TakeCore(in cfg);
+                    cfg.MaxConnections = c.CoreMaxConnections(d.Mode);
+                }
+
                 _inputStrides = join ? strides : d.Mode != NetworkStartMode.Replay ? EntityTypes.InputStrides(Math.Max(1, c.LocalPlayers)) : null;
                 _sessionHost  = sessionHost;
                 if (assignedPeer != 0)

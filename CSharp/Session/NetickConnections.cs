@@ -102,6 +102,9 @@ namespace Netick
         /// <summary>Peer ids the session holds; 0 for the core's default.</summary>
         public int MaxPeers;
 
+        /// <summary>Maximum admitted connections at once; 0 for no cap beyond MaxPeers.</summary>
+        public int MaxConnections;
+
         /// <summary>The world that holds the connections; default while there is none.</summary>
         public NetickWorld World;
 
@@ -965,8 +968,23 @@ namespace Netick
                 SendPeerId(connection, E(i)->Peer);
         }
 
+        private int AdmittedCount()
+        {
+            int count = 0;
+            for (int k = 0; k < _entryCount; k++)
+                if (E(k)->Stage == Stage.Admitted)
+                    count++;
+            return count;
+        }
+
         private bool Fits(int i)
         {
+            if (MaxConnections > 0 && AdmittedCount() >= MaxConnections)
+            {
+                Refuse(i, ConnectionFailedReason.ServerFull, default);
+                return false;
+            }
+
             if ((E(i)->Flags & NetickHelloFlags.WantsPeerId) != 0)
             {
                 if (FreePeerId(E(i)->Identity) != 0)
