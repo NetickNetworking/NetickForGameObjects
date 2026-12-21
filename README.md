@@ -36,11 +36,6 @@ nothing per client, so the work of a server grows with how much happens in the g
 Game code always reads states that existed together at one tick of the peer that sent them. Packet loss can delay that
 state, but never holds it behind a resend or splits it apart.
 
-It runs on the Netick core, the native library of the [Netick SDK](https://github.com/NetickNetworking/NetickSDK), and
-keeps the model and most of the names of Netick 2: sandboxes, `NetworkObject` and `NetworkBehaviour`, `[Networked]`
-properties, input, RPCs, and the transform, rigidbody and animator components. A Netick 2 project keeps its components
-and settings when it upgrades.
-
 This is version 0.5.1, with Netick SDK 0.5.1 (ABI 109, protocol 28).
 
 <p align="center"><img src="Documentation~/images/showcase.jpg" alt="Made with Netick"></p>
