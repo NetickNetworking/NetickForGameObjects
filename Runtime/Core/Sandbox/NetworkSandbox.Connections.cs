@@ -747,10 +747,21 @@ namespace Netick.Unity
 
         private void ConnectFailed(ConnectionFailedReason reason)
         {
-            if (IsMigratingHost && Room != null && reason is ConnectionFailedReason.Timeout or ConnectionFailedReason.Refused)
-            {
-                LogLifecycle($"Migration dial to the new host did not complete ({ReasonText(reason)}); retrying.");
+            if (!IsRunning || IsLeaving || _resetRequested)
                 return;
+            if (Room != null && reason is ConnectionFailedReason.Timeout or ConnectionFailedReason.Refused)
+            {
+                if (IsMigratingHost)
+                {
+                    LogLifecycle($"Migration dial to the new host did not complete ({ReasonText(reason)}); retrying.");
+                    return;
+                }
+
+                if (StartMode == NetworkStartMode.Peer && (IsSessionHost || _inSession))
+                {
+                    LogLifecycle($"Room mesh dial did not complete ({ReasonText(reason)}); continuing.");
+                    return;
+                }
             }
 
             LogWarning($"Could not connect: {ReasonText(reason)}.");
@@ -912,7 +923,7 @@ namespace Netick.Unity
 
         private void RetryRoomDial(ITransportRoom room)
         {
-            if (_outOfRoom || _roomDialStopped || _frameTime < _roomDialAt)
+            if (_outOfRoom || _roomDialStopped || IsLeaving || _resetRequested || _frameTime < _roomDialAt)
                 return;
             if (IsAwaitingSession && StartMode == NetworkStartMode.Client)
             {

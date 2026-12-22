@@ -238,7 +238,7 @@ namespace Netick
             CloseChannel(connection);
             if (!_byConnection.TryGet(connection, out int i))
                 return;
-            if (!Approves && Waiting(i) && !E(i)->Rejected)
+            if (!Approves && !_leaving && Waiting(i) && !E(i)->Rejected)
                 Event(NetickConnectionEventType.Failed, connection).FailedReason = ConnectionFailedReason.Timeout;
             Remove(i, applyLeave: true, _leaving ? NetickDisconnectReason.Left : NetickDisconnectReason.Lost);
         }
@@ -286,6 +286,11 @@ namespace Netick
                     if (E(i)->Stage == Stage.Admitted)
                     {
                         Remove(i, applyLeave: true, NetickDisconnectReason.Left);
+                        Close(connection, NetickCloseReason.Done);
+                    }
+                    else if (Waiting(i))
+                    {
+                        FreeEntry(i);
                         Close(connection, NetickCloseReason.Done);
                     }
 
@@ -337,7 +342,7 @@ namespace Netick
                     {
                         int               connection = e->Connection;
                         NetickCloseReason why        = e->Stage == Stage.Asked ? NetickCloseReason.Undecided : e->Rejected ? NetickCloseReason.Done : NetickCloseReason.Timeout;
-                        if (!e->Rejected && !Approves && e->Stage != Stage.Asked)
+                        if (!e->Rejected && !Approves && !_leaving && e->Stage != Stage.Asked)
                             Event(NetickConnectionEventType.Failed, connection).FailedReason = ConnectionFailedReason.Timeout;
                         FreeEntry(i);
                         Close(connection, why);
