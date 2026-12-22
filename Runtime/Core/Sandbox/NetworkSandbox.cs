@@ -42,7 +42,7 @@ namespace Netick.Unity
 
         /// <summary>The member the session's settings, scenes and scene objects come from: the server, or in peer-to-peer the room's
         /// owner. Only it changes scenes. Host migration hands it on.</summary>
-        public bool IsSessionHost => IsServer || (_scenes != null && _scenes.IsSceneOwner);
+        public bool IsSessionHost => IsServer || _sessionHost || (_scenes != null && _scenes.IsSceneOwner);
 
         /// <summary>Connected to at least one other member of the session; for a client, to its server.</summary>
         public bool IsConnected => ConnectionCount > 0;
