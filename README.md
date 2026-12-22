@@ -36,7 +36,7 @@ nothing per client, so the work of a server grows with how much happens in the g
 Game code always reads states that existed together at one tick of the peer that sent them. Packet loss can delay that
 state, but never holds it behind a resend or splits it apart.
 
-This is version 0.5.3, with Netick SDK 0.5.3 (ABI 109, protocol 28).
+This is version 0.5.4, with Netick SDK 0.5.4 (ABI 109, protocol 28).
 
 <p align="center"><img src="Documentation~/images/showcase.jpg" alt="Made with Netick"></p>
 

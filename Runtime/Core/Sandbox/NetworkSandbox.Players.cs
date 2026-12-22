@@ -404,6 +404,13 @@ namespace Netick.Unity
         /// <summary>Kicks and leaves, after the packets, while a departing player's objects are still there.</summary>
         internal void TellLeaves()
         {
+            if (!IsSessionHost && HasWorld && World.IsValidEntity(_members))
+            {
+                NetworkPlayerId host = World.StateOwner(_members);
+                if (host.IsValid)
+                    _session.ClaimedBy(host.Native);
+            }
+
             ExpireAwaitedMembers();
             UpdateMembership(joins: false);
         }

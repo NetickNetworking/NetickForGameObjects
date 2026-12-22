@@ -559,6 +559,7 @@ namespace Netick.Unity
             if (address != null)
                 (_addresses[connectionId], _peerByAddress[address]) = (address, peerId);
             _membershipDirty = true;
+            _session.ClearUnclaimed(peerId);
             if ((e.Flags & NetickHelloFlags.SessionHost) != 0 && StartMode == NetworkStartMode.Peer && !IsSessionHost)
                 RememberSessionHost(connectionId);
             if (!IsServer && e.Role != NetickHelloRole.Member)
@@ -953,16 +954,29 @@ namespace Netick.Unity
                 return;
             }
 
-            if (_given is not ITransportIdentity platform)
-                return;
-            int cursor = 0;
-            while (_conns.NextConnection(ref cursor, out int connection, out uint peer, out _))
-                if (platform.TryGetRemoteIdentity(connection, out ulong id) && id == _roomOwner)
+            if (_given is ITransportIdentity platform)
+            {
+                int cursor = 0;
+                while (_conns.NextConnection(ref cursor, out int connection, out uint peer, out _))
+                    if (platform.TryGetRemoteIdentity(connection, out ulong id) && id == _roomOwner)
+                    {
+                        _roomOwnerPeer  = peer;
+                        _roomOwnerKnown = true;
+                        return;
+                    }
+            }
+
+            ReadOnlySpan<int> table = MembersTable();
+            for (uint p = 0; p < (uint)NetickMembers.Rows(table); p++)
+            {
+                NetickMember row = NetickMembers.Get(table, p);
+                if (row.IsPresent && row.Identity == _roomOwner)
                 {
-                    _roomOwnerPeer  = peer;
+                    _roomOwnerPeer  = p;
                     _roomOwnerKnown = true;
                     return;
                 }
+            }
         }
 
         // Host migration: the session (NetickSession) runs it and the host's snapshots; the sandbox does the engine's part.

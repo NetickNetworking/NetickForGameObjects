@@ -633,6 +633,8 @@ namespace Netick.Unity
                 Main = Install(rec);
                 OnMainChanged();
                 _sb.Sim.MoveObjectsInto(rec.Scene, op.Old);
+                for (int i = 0; i < op.Old.Count; i++)
+                    DetachScene(op.Old[i]);
                 _sb.Sim.BeginStarts();   // the scene's objects and the proxies that waited for it start together
                 try
                 {
@@ -760,6 +762,7 @@ namespace Netick.Unity
             if (_op != op)
                 return;
             _sb.Sim.DropUnboundScenes(id => id == rec.LoadId);
+            DetachScene(rec);
             if (rec.MergedRoots != null)
                 foreach (var root in rec.MergedRoots)
                     if (root != null)
@@ -785,6 +788,33 @@ namespace Netick.Unity
             _op = null;
             _sb.Events.SceneOperationDone(op.Info);
             return true;
+        }
+
+        private void DetachScene(SandboxScene rec)
+        {
+            if (rec.MergedRoots != null)
+                for (int i = 0; i < rec.MergedRoots.Count; i++)
+                    DetachSceneRoot(rec.MergedRoots[i]);
+            else if (rec.Scene.IsValid() && rec.Scene.isLoaded)
+            {
+                GameObject[] roots = rec.Scene.GetRootGameObjects();
+                for (int i = 0; i < roots.Length; i++)
+                    DetachSceneRoot(roots[i]);
+            }
+
+            _listeners.Clear();
+        }
+
+        private void DetachSceneRoot(GameObject root)
+        {
+            if (root == null)
+                return;
+            root.GetComponentsInChildren(true, _listeners);
+            for (int k = 0; k < _listeners.Count; k++)
+                if (_listeners[k].GetComponentInParent<NetworkObject>(true) == null)
+                    _sb.Events.Unsubscribe(_listeners[k]);
+            _sb.DetachBehavioursOf(root);
+            _sb.LocalBodies.DetachOf(root);
         }
 
         private void ProcessScene(SandboxScene rec, GameObject[] roots)

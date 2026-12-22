@@ -39,7 +39,7 @@ namespace Netick
         private int                     _buildLength, _buildCount, _buildNext;          // _buildNext: one plus the index due next; 0 while none is
         private double                  _snapshotDue, _hostWaitUntil, _awaitedUntil;   // _awaitedUntil: 0 while no member is awaited
         private bool                    _snapshotBusy;
-        private bool                    _migrating, _becameHost;
+        private bool                    _migrating, _becameHost, _followingMoved;
 
         /// <summary>The host left and no new one has taken over yet.</summary>
         public bool IsMigratingHost { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => _migrating; }
@@ -142,7 +142,10 @@ namespace Netick
             if (++_buildNext <= _buildCount)
                 return true;
             _buildNext = 0;
-            return _reader.Accept(NetworkPlayerId.FromNative(host), _buildId, _buildPrevious, _buildLength, _build.Span);
+            bool accepted = _reader.Accept(NetworkPlayerId.FromNative(host), _buildId, _buildPrevious, _buildLength, _build.Span);
+            if (accepted)
+                ClaimedBy(host);
+            return accepted;
         }
 
         // The game or its lobby names the successor. Every remaining member calls BeginHostMigration, closes its connections to the
@@ -164,6 +167,12 @@ namespace Netick
         {
             bool was = _migrating;
             _migrating = false;
+            if (_followingMoved)
+            {
+                Any(Unclaimed, clear: true);
+                _followingMoved = false;
+            }
+
             return was;
         }
 
@@ -173,7 +182,7 @@ namespace Netick
         {
             if (!_migrating || now < _hostWaitUntil)
                 return false;
-            _migrating = false;
+            (_migrating, _followingMoved) = (false, false);
             return true;
         }
 
@@ -183,7 +192,26 @@ namespace Netick
         public void FollowNewHost(NetickWorld world, uint lostHost, bool moved)
         {
             PeerAt(lostHost)->Flags |= Unclaimed;
+            _followingMoved         |= moved;
             world.ApplyPeerLeave(NetworkPlayerId.FromNative(lostHost), adopt: false, transferAll: moved);
+        }
+
+        /// <summary>A live peer took over as session host: every previously unclaimed host has been claimed, unless
+        /// <paramref name="host"/> is itself still unclaimed.</summary>
+        public void ClaimedBy(uint host)
+        {
+            if (Has(host, Unclaimed))
+                return;
+            Any(Unclaimed, clear: true);
+            _followingMoved = false;
+        }
+
+        /// <summary><paramref name="peer"/> is live again in the session and no longer an unclaimed departed host.</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public void ClearUnclaimed(uint peer)
+        {
+            if (peer < (uint)_peerCount)
+                ((Peer*)_peers.Ptr)[peer].Flags &= unchecked((byte)~Unclaimed);
         }
 
         /// <summary>The successor takes over from <paramref name="lostHost"/> and from any host before it nobody took over from: the
@@ -195,6 +223,7 @@ namespace Netick
         {
             if (hostTick.IsValid)
                 world.SetTick(hostTick);   // before anything is adopted: what this world authors from now on is on the host's ticks
+            _followingMoved         = false;
             PeerAt(lostHost)->Flags |= Unclaimed;
             int  failed = 0;
             uint from   = 0;
@@ -344,7 +373,7 @@ namespace Netick
             _reader.Free();
             (_buildId, _buildPrevious, _buildHost, _buildLength, _buildCount, _buildNext) = (0, 0, 0, 0, 0, 0);
             (_snapshotDue, _hostWaitUntil, _awaitedUntil)                                 = (0, 0, 0);
-            (_snapshotBusy, _migrating, _becameHost, HostLostReason)                      = (false, false, false, default);
+            (_snapshotBusy, _migrating, _becameHost, _followingMoved, HostLostReason)     = (false, false, false, false, default);
             (MigrationSnapshotBytes, MigrationSnapshotFullBytes)                          = (0, 0);
         }
 

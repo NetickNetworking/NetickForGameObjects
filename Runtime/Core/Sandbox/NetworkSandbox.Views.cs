@@ -197,6 +197,19 @@ namespace Netick.Unity
             _attachScratch.Clear();
         }
 
+        internal void DetachBehavioursOf(GameObject go)
+        {
+            go.GetComponentsInChildren(true, _attachScratch);
+            for (int i = 0; i < _attachScratch.Count; i++)
+            {
+                NetickBehaviour b = _attachScratch[i];
+                if (!(b is NetworkBehaviour) && b.GetComponentInParent<NetworkObject>(true) == null)
+                    DetachBehaviour(b);
+            }
+
+            _attachScratch.Clear();
+        }
+
         public GameObject LocalInstantiate(GameObject prefab) => LocalInstantiate(prefab, prefab.transform.position, prefab.transform.rotation);
 
         public T LocalInstantiate<T>(T prefab, Vector3 position, Quaternion rotation) where T : Component
