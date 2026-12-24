@@ -1,6 +1,6 @@
 {
   "name": "com.karrar.netick.gameobjects",
-  "version": "0.5.9",
+  "version": "0.5.10",
   "displayName": "Netick for GameObjects",
   "description": "State-sync networking for Unity GameObjects, built on the Netick core: networked properties, prediction, interpolation, RPCs, scenes, interest management, host migration and replays, for client-server, host-client and peer-to-peer sessions.",
   "unity": "2022.3",

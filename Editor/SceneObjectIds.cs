@@ -39,31 +39,55 @@ namespace Netick.Unity.Editor
             for (int i = 0; i < stream.length; i++)
             {
                 Scene scene;
-                int   instanceId;
+#if UNITY_6000_4_OR_NEWER
+                EntityId id;
                 switch (stream.GetEventType(i))
                 {
                     case ObjectChangeKind.CreateGameObjectHierarchy:
                         stream.GetCreateGameObjectHierarchyEvent(i, out var create);
-                        scene      = create.scene;
-                        instanceId = create.instanceId;
+                        scene = create.scene;
+                        id    = create.entityId;
                         break;
                     case ObjectChangeKind.ChangeGameObjectStructureHierarchy:
                         stream.GetChangeGameObjectStructureHierarchyEvent(i, out var hier);
-                        scene      = hier.scene;
-                        instanceId = hier.instanceId;
+                        scene = hier.scene;
+                        id    = hier.entityId;
                         break;
                     case ObjectChangeKind.ChangeGameObjectStructure:
                         stream.GetChangeGameObjectStructureEvent(i, out var structure);
-                        scene      = structure.scene;
-                        instanceId = structure.instanceId;
+                        scene = structure.scene;
+                        id    = structure.entityId;
                         break;
                     default:
                         continue;
                 }
+#else
+                int id;
+                switch (stream.GetEventType(i))
+                {
+                    case ObjectChangeKind.CreateGameObjectHierarchy:
+                        stream.GetCreateGameObjectHierarchyEvent(i, out var create);
+                        scene = create.scene;
+                        id    = create.instanceId;
+                        break;
+                    case ObjectChangeKind.ChangeGameObjectStructureHierarchy:
+                        stream.GetChangeGameObjectStructureHierarchyEvent(i, out var hier);
+                        scene = hier.scene;
+                        id    = hier.instanceId;
+                        break;
+                    case ObjectChangeKind.ChangeGameObjectStructure:
+                        stream.GetChangeGameObjectStructureEvent(i, out var structure);
+                        scene = structure.scene;
+                        id    = structure.instanceId;
+                        break;
+                    default:
+                        continue;
+                }
+#endif
 
                 if (dirty != null && dirty.Contains(scene))
                     continue;
-                if (!HasNetworkObject(instanceId))
+                if (!HasNetworkObject(id))
                     continue;
                 (dirty ??= new HashSet<Scene>()).Add(scene);
             }
@@ -73,10 +97,16 @@ namespace Netick.Unity.Editor
                     Assign(scene);
         }
 
+#if UNITY_6000_4_OR_NEWER
+        internal static bool HasNetworkObject(EntityId entityId)
+            => EditorUtility.EntityIdToObject(entityId) is GameObject go && HasNetworkObject(go);
+#else
         internal static bool HasNetworkObject(int instanceId)
+            => EditorUtility.InstanceIDToObject(instanceId) is GameObject go && HasNetworkObject(go);
+#endif
+
+        private static bool HasNetworkObject(GameObject go)
         {
-            if (EditorUtility.InstanceIDToObject(instanceId) is not GameObject go)
-                return false;
             _scratch.Clear();
             go.GetComponentsInChildren(true, _scratch);
             bool any = _scratch.Count > 0;
