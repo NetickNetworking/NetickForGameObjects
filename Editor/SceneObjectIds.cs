@@ -29,6 +29,8 @@ namespace Netick.Unity.Editor
             NetickLogger.Log($"[Netick] Scene objects registered ({changed} id(s) assigned).");
         }
 
+        private static readonly List<NetworkObject> _scratch = new();
+
         private static void OnChanges(ref ObjectChangeEventStream stream)
         {
             if (Application.isPlaying)
@@ -37,30 +39,49 @@ namespace Netick.Unity.Editor
             for (int i = 0; i < stream.length; i++)
             {
                 Scene scene;
+                int   instanceId;
                 switch (stream.GetEventType(i))
                 {
                     case ObjectChangeKind.CreateGameObjectHierarchy:
                         stream.GetCreateGameObjectHierarchyEvent(i, out var create);
-                        scene = create.scene;
+                        scene      = create.scene;
+                        instanceId = create.instanceId;
                         break;
                     case ObjectChangeKind.ChangeGameObjectStructureHierarchy:
                         stream.GetChangeGameObjectStructureHierarchyEvent(i, out var hier);
-                        scene = hier.scene;
+                        scene      = hier.scene;
+                        instanceId = hier.instanceId;
                         break;
                     case ObjectChangeKind.ChangeGameObjectStructure:
                         stream.GetChangeGameObjectStructureEvent(i, out var structure);
-                        scene = structure.scene;
+                        scene      = structure.scene;
+                        instanceId = structure.instanceId;
                         break;
                     default:
                         continue;
                 }
 
+                if (dirty != null && dirty.Contains(scene))
+                    continue;
+                if (!HasNetworkObject(instanceId))
+                    continue;
                 (dirty ??= new HashSet<Scene>()).Add(scene);
             }
 
             if (dirty != null)
                 foreach (var scene in dirty)
                     Assign(scene);
+        }
+
+        internal static bool HasNetworkObject(int instanceId)
+        {
+            if (EditorUtility.InstanceIDToObject(instanceId) is not GameObject go)
+                return false;
+            _scratch.Clear();
+            go.GetComponentsInChildren(true, _scratch);
+            bool any = _scratch.Count > 0;
+            _scratch.Clear();
+            return any;
         }
 
         /// <summary>Give the scene's NetworkObjects unique positive ids; returns how many changed.</summary>
@@ -70,13 +91,21 @@ namespace Netick.Unity.Editor
                 return 0;
             var used    = new HashSet<int>();
             var pending = new List<NetworkObject>();
-            foreach (var root in scene.GetRootGameObjects())
-                foreach (var no in root.GetComponentsInChildren<NetworkObject>(true))
+            var roots   = scene.GetRootGameObjects();
+            for (int r = 0; r < roots.Length; r++)
+            {
+                _scratch.Clear();
+                roots[r].GetComponentsInChildren(true, _scratch);
+                for (int i = 0; i < _scratch.Count; i++)
                 {
+                    var no = _scratch[i];
                     if (no.SceneId > 0 && used.Add(no.SceneId))
                         continue;
                     pending.Add(no);
                 }
+            }
+
+            _scratch.Clear();
 
             foreach (var no in pending)
             {

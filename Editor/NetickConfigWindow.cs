@@ -76,8 +76,7 @@ namespace Netick.Unity.Editor
                 AssetDatabase.CreateFolder("Assets/Netick", "Resources");
             settings = CreateInstance<NetickConfig>();
             AssetDatabase.CreateAsset(settings, $"{Folder}/{NetickConfig.ResourceName}.asset");
-            NetworkPrefabFinder.Refresh(settings);
-            AssetDatabase.SaveAssets();
+            AssetDatabase.SaveAssetIfDirty(settings);
             return settings;
         }
 

@@ -27,7 +27,11 @@ namespace Netick.Unity.Editor
                 if (!string.IsNullOrEmpty(_scriptPath))
                     return _scriptPath;
                 // Through the scripts Unity knows, so it is found in source or inside a compiled assembly.
-                foreach (MonoScript script in MonoImporter.GetAllRuntimeMonoScripts())
+                MonoScript[] scripts = MonoImporter.GetAllRuntimeMonoScripts();
+                foreach (MonoScript script in scripts)
+                    if (script != null && script.name == nameof(NetworkObject) && script.GetClass() == typeof(NetworkObject))
+                        return _scriptPath = AssetDatabase.GetAssetPath(script);
+                foreach (MonoScript script in scripts)
                     if (script != null && script.GetClass() == typeof(NetworkObject))
                         return _scriptPath = AssetDatabase.GetAssetPath(script);
                 return null;
@@ -224,11 +228,9 @@ namespace Netick.Unity.Editor
 
             public void OnPreprocessBuild(BuildReport report)
             {
-                bool changed = false;
                 foreach (NetickConfig settings in AllSettings())
-                    changed |= Refresh(settings);
-                if (changed)
-                    AssetDatabase.SaveAssets();
+                    if (Refresh(settings))
+                        AssetDatabase.SaveAssetIfDirty(settings);
             }
         }
     }

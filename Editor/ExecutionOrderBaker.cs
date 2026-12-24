@@ -54,7 +54,7 @@ namespace Netick.Unity.Editor
             return _orders[t] = order;
         }
 
-        internal static bool Refresh()
+        internal static bool Refresh(bool saveDirty = false)
         {
             _window.Clear();
             _orders.Clear();
@@ -76,8 +76,13 @@ namespace Netick.Unity.Editor
             bool changed = false, any = false;
             foreach (NetickConfig settings in NetworkPrefabFinder.AllSettings())
             {
-                any     = true;
-                changed |= Store(settings);
+                any = true;
+                if (Store(settings))
+                {
+                    changed = true;
+                    if (saveDirty)
+                        AssetDatabase.SaveAssetIfDirty(settings);
+                }
             }
 
             if (!any && _table.Count > 0 && !_warned)
@@ -136,11 +141,7 @@ namespace Netick.Unity.Editor
         {
             public int callbackOrder => -100;
 
-            public void OnPreprocessBuild(BuildReport report)
-            {
-                if (Refresh())
-                    AssetDatabase.SaveAssets();
-            }
+            public void OnPreprocessBuild(BuildReport report) => Refresh(saveDirty: true);
         }
     }
 }
