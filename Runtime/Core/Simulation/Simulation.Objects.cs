@@ -500,8 +500,8 @@ namespace Netick.Unity
                                     {
                                         if (_takingOver && oc.CatchUpOnReceive)
                                         {
-                                            oc.CatchingUp                    = true;
-                                            _pendingChanges[oc.Entity.Index] = new PendingChange { Generation = oc.Entity.Generation, DataTick = World.RecvTick(oc.Entity) };
+                                            oc.CatchingUp = true;
+                                            ParkChange(oc.Entity);
                                         }
 
                                         oc.CatchUpOnReceive = false;   // its state is this peer's own now: none arrives to catch up on

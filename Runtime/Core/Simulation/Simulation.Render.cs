@@ -13,11 +13,22 @@ namespace Netick.Unity
         {
             public uint Generation;
             public Tick DataTick;
+            public Tick DueTick;     // earliest received tick not yet shown to remote callbacks
+            public bool LocalDirty;  // new state arrived that live/local callbacks have not yet seen
         }
 
         private readonly Dictionary<uint, PendingChange>    _pendingChanges = new();
         private readonly List<NetworkObject>                _unprimed       = new();
         private readonly List<(uint key, PendingChange ch)> _pendingSnap    = new();
+
+        private void ParkChange(NetickEntityId e)
+        {
+            Tick got = World.RecvTick(e);
+            Tick due = _pendingChanges.TryGetValue(e.Index, out PendingChange waiting) &&
+                       waiting.Generation == e.Generation && waiting.DueTick.IsValid && (!got.IsValid || waiting.DueTick <= got)
+                ? waiting.DueTick : got;
+            _pendingChanges[e.Index] = new PendingChange { Generation = e.Generation, DataTick = got, DueTick = due, LocalDirty = true };
+        }
 
         /// <summary>Visit a new object in its first frame, against its inspector values. <paramref name="catchingUp"/>: not ours.</summary>
         private void AwaitFirstVisit(NetworkObject o, bool catchingUp)
@@ -47,8 +58,8 @@ namespace Netick.Unity
         {
             if (!o.HasOnChanged || !o.PrimedOnChanged)
                 return;
-            o.CatchingUp                    = true;
-            _pendingChanges[o.Entity.Index] = new PendingChange { Generation = o.Entity.Generation, DataTick = World.RecvTick(o.Entity) };
+            o.CatchingUp = true;
+            ParkChange(o.Entity);
         }
 
         private bool _takingOver;
@@ -81,7 +92,7 @@ namespace Netick.Unity
                     continue;
                 if (o.CatchUpOnReceive || (_takingOver && o.CachedStateOwner))
                     (o.CatchUpOnReceive, o.CatchingUp) = (false, true);
-                _pendingChanges[e.Index] = new PendingChange { Generation = e.Generation, DataTick = World.RecvTick(e) };
+                ParkChange(e);
             }
         }
 
@@ -116,13 +127,37 @@ namespace Netick.Unity
                 {
                     if (Playback)
                         VisitReplay(o);
+                    else if (!o.NeedsRemoteOnChanged)
+                        Visit(o);
                     else
                     {
                         // To is the record AFTER the play head, hence the +1.
                         Tick rt = World.RenderTick(o.Entity);
-                        if (rt.IsValid && rt + 1 < pending.DataTick)
+                        if (rt.IsValid && pending.DueTick.IsValid && rt + 1 < pending.DueTick)
+                        {
+                            if (pending.LocalDirty && o.WatchesLive)
+                            {
+                                bool keepCatchingUp = o.CatchingUp;
+                                Visit(o);
+                                o.CatchingUp = keepCatchingUp;
+                                if (_pendingChanges.TryGetValue(key, out current) && current.Generation == pending.Generation && current.DataTick == pending.DataTick)
+                                {
+                                    current.LocalDirty   = false;
+                                    _pendingChanges[key] = current;
+                                }
+                            }
+
                             continue;
+                        }
+
                         Visit(o);
+                        if (rt.IsValid && pending.DataTick.IsValid && rt + 1 < pending.DataTick)
+                        {
+                            // More was received past the moment shown: visit again when the play head reaches the next tick.
+                            if (_pendingChanges.TryGetValue(key, out current) && current.Generation == pending.Generation && current.DataTick == pending.DataTick)
+                                _pendingChanges[key] = new PendingChange { Generation = pending.Generation, DataTick = pending.DataTick, DueTick = rt + 2 };
+                            continue;
+                        }
                     }
                 }
 
