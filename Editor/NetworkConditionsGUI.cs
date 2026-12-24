@@ -18,6 +18,7 @@ namespace Netick.Unity.Editor
         private const string DuplicationHelp = "The share of datagrams that arrive twice.";
         private const string SpikeEveryHelp  = "Seconds between lag spikes, on average. 0 has none.";
         private const string SpikeHelp       = "Milliseconds a lag spike stalls the connection: what is sent meanwhile arrives together after it.";
+        private const string CutHelp         = "Drop every datagram and keepalive in both directions, as an unplugged cable, so the connection times out.";
 
         private static readonly string[] Names = BuildNames();
 
@@ -31,10 +32,19 @@ namespace Netick.Unity.Editor
             return names;
         }
 
-        internal static string Describe(NetworkConditions c) => c.TryGetPreset(out NetworkPreset p) ? NetworkConditions.NameOf(p) : "Custom";
+        internal static string Describe(NetworkConditions c) => c.Cut ? "Cut" : c.TryGetPreset(out NetworkPreset p) ? NetworkConditions.NameOf(p) : "Custom";
 
         internal static bool Draw(Object inspected, NetworkConditions c, Object undo = null)
         {
+            EditorGUI.BeginChangeCheck();
+            bool cut = NetickEditorGUI.Toggle(inspected, "Cut Connection", c.Cut, CutHelp);
+            if (EditorGUI.EndChangeCheck())
+            {
+                Record(undo);
+                c.Cut = cut;
+                return true;
+            }
+
             int shown  = c.TryGetPreset(out NetworkPreset preset) ? (int)preset : Names.Length - 1;
             int picked = NetickEditorGUI.Popup(inspected, "Preset", shown, Names, PresetHelp);
             if (picked != shown && picked < NetworkConditions.Presets.Length)

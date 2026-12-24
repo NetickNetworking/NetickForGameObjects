@@ -341,8 +341,13 @@ namespace Netick
             }
         }
 
+        /// <summary>When set by <see cref="SimulatedTransport"/>, drops all wire traffic (including keepalives) so connections time out.</summary>
+        internal bool DropAll;
+
         private void Dispatch(int length, in UdpAddress from, double now)
         {
+            if (DropAll)
+                return;
             int kind = _receive[0] >> 4;
             _byAddress.TryGetValue(from, out var link);
             switch (kind)
@@ -576,6 +581,8 @@ namespace Netick
         // Unacknowledged: sent a few times so one loss does not leave the peer waiting for a timeout.
         private void SendDisconnect(Link link)
         {
+            if (DropAll)
+                return;
             _send[0] = Header(KindDisconnect, link.Generation);
             for (int i = 0; i < 3; i++)
                 _socket.Send(_send, 1, link.Address, link.EndPoint, link.NativeAddress);
@@ -584,10 +591,17 @@ namespace Netick
         private void Transmit(Link link, int length, double now)
         {
             link.LastSend = now;
+            if (DropAll)
+                return;
             _socket.Send(_send, length, link.Address, link.EndPoint, link.NativeAddress);
         }
 
-        private void Transmit(in UdpAddress to, IPEndPoint endPoint, int length, double now) => _socket.Send(_send, length, to, endPoint);
+        private void Transmit(in UdpAddress to, IPEndPoint endPoint, int length, double now)
+        {
+            if (DropAll)
+                return;
+            _socket.Send(_send, length, to, endPoint);
+        }
 
         /// <summary>The remote's IP address and port, as "203.0.113.5:7777"; an IPv4 remote on a dual-stack
         /// socket is written as IPv4.</summary>

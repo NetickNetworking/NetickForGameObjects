@@ -39,6 +39,9 @@ namespace Netick
             return config;
         }
 
+        /// <summary>The version of the Netick SDK.</summary>
+        public const string SdkVersion = "0.5.8";
+
         /// <summary>The core packet protocol implemented by this build.</summary>
         public static uint ProtocolVersion
         {

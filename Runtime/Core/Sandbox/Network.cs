@@ -148,8 +148,8 @@ namespace Netick.Unity
 
         internal static bool? Headless;
 
-        /// <summary>The version of Netick.</summary>
-        public const string Version = "0.5.7";
+        /// <summary>The version of Netick for GameObjects.</summary>
+        public const string Version = "0.5.8";
 
         internal static NetworkConditions EditorStartConditions;
         internal static bool              EditorStartConditionsForServers;
@@ -232,7 +232,7 @@ namespace Netick.Unity
             if (!sandbox.IsRunning)
                 return sandbox;
             sandbox.PhysicsRetained = true;
-            RetainPhysics(sandbox.PhysicsType);
+            RetainPhysics(sandbox.PhysicsType, sandbox.TickRate);
             if (Focused == null)
                 Focus(sandbox);
             else
@@ -694,9 +694,14 @@ namespace Netick.Unity
         private static int              _physics3D, _physics2D;
         private static SimulationMode   _saved3D;
         private static SimulationMode2D _saved2D;
+        private static float            _savedFixedDeltaTime;
 
-        private static void RetainPhysics(PhysicsType type)
+        private static void RetainPhysics(PhysicsType type, float tickRate)
         {
+            if (type == PhysicsType.None)
+                return;
+            if (_physics3D + _physics2D == 0)
+                _savedFixedDeltaTime = Time.fixedDeltaTime;
             if (type == PhysicsType.Physics3D && _physics3D++ == 0)
             {
                 _saved3D               = Physics.simulationMode;
@@ -708,14 +713,29 @@ namespace Netick.Unity
                 _saved2D                 = Physics2D.simulationMode;
                 Physics2D.simulationMode = SimulationMode2D.Script;
             }
+
+            ApplyPhysicsTimestep(type, tickRate);
+        }
+
+        internal static void ApplyPhysicsTimestep(PhysicsType type, float tickRate)
+        {
+            if (type != PhysicsType.None && _physics3D + _physics2D > 0 && tickRate > 0f)
+                Time.fixedDeltaTime = 1f / tickRate;
         }
 
         private static void ReleasePhysics(PhysicsType type)
         {
+            if (type == PhysicsType.None)
+                return;
             if (type == PhysicsType.Physics3D && _physics3D > 0 && --_physics3D == 0)
                 Physics.simulationMode = _saved3D;
             if (type == PhysicsType.Physics2D && _physics2D > 0 && --_physics2D == 0)
                 Physics2D.simulationMode = _saved2D;
+            if (_physics3D + _physics2D == 0 && _savedFixedDeltaTime > 0f)
+            {
+                Time.fixedDeltaTime  = _savedFixedDeltaTime;
+                _savedFixedDeltaTime = 0f;
+            }
         }
 
         private readonly List<NetworkSandbox> _scratch = new();

@@ -57,11 +57,14 @@ namespace Netick
         /// <summary>Milliseconds a lag spike stalls the connection: what is sent meanwhile arrives together after it.</summary>
         public int SpikeMs;
 
+        /// <summary>Drop every datagram and keepalive in both directions, as an unplugged cable, so the connection times out.</summary>
+        public bool Cut;
+
         /// <summary>Nothing is simulated.</summary>
         public bool IsPerfect
         {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            get => LatencyMs <= 0 && JitterMs <= 0 && PacketLoss <= 0f && Reordering <= 0f && Duplication <= 0f &&
+            get => !Cut && LatencyMs <= 0 && JitterMs <= 0 && PacketLoss <= 0f && Reordering <= 0f && Duplication <= 0f &&
                    (SpikeMs <= 0 || SpikeIntervalSeconds <= 0f);
         }
 
@@ -78,6 +81,7 @@ namespace Netick
             Duplication          = other.Duplication;
             SpikeIntervalSeconds = other.SpikeIntervalSeconds;
             SpikeMs              = other.SpikeMs;
+            Cut                  = other.Cut;
         }
 
         /// <summary>A new copy of a preset's conditions.</summary>
@@ -150,14 +154,15 @@ namespace Netick
                 SpikeMs              = spikeMs,
             };
 
-        public bool Equals(NetworkConditions o) => o != null && LatencyMs == o.LatencyMs && JitterMs == o.JitterMs && PacketLoss == o.PacketLoss &&
+        public bool Equals(NetworkConditions o) => o != null && Cut == o.Cut && LatencyMs == o.LatencyMs && JitterMs == o.JitterMs && PacketLoss == o.PacketLoss &&
                                                    LossBurst == o.LossBurst && Reordering == o.Reordering && Duplication == o.Duplication &&
                                                    SpikeIntervalSeconds == o.SpikeIntervalSeconds && SpikeMs == o.SpikeMs;
 
         public override bool Equals(object obj) => obj is NetworkConditions o && Equals(o);
-        public override int  GetHashCode()      => HashCode.Combine(LatencyMs, JitterMs, PacketLoss, LossBurst, Reordering, Duplication, SpikeIntervalSeconds, SpikeMs);
+        public override int  GetHashCode()      => HashCode.Combine(HashCode.Combine(LatencyMs, JitterMs, PacketLoss, LossBurst, Reordering, Duplication, SpikeIntervalSeconds, SpikeMs), Cut);
 
-        public override string ToString() => TryGetPreset(out NetworkPreset p) ? NameOf(p)
+        public override string ToString() => Cut ? "Cut"
+            : TryGetPreset(out NetworkPreset p) ? NameOf(p)
             : $"{LatencyMs}±{JitterMs} ms, {PacketLoss:P1} loss";
     }
 
@@ -188,6 +193,12 @@ namespace Netick
 
         public bool Lost(NetworkConditions c)
         {
+            if (c.Cut)
+            {
+                _inBurst = true;
+                return true;
+            }
+
             float p = c.PacketLoss;
             if (p <= 0f || p >= 1f)
             {

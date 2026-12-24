@@ -235,8 +235,8 @@ namespace Netick.Unity
         public NetworkSandbox Sandbox { get; internal set; }
         public NetickEntityId Entity  { get; internal set; }
 
-        /// <summary>Spawned and its entity live; false once it is released, even if a later entity reuses its id.</summary>
-        public bool IsValid { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Bound && HasWorld && Sandbox.World.IsValidEntity(Entity); }
+        /// <summary>Spawned, alive, and not being destroyed; false once despawn begins, even if a later entity reuses its id.</summary>
+        public bool IsValid { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Alive && !Retiring && Bound && HasWorld && Sandbox.World.IsValidEntity(Entity); }
 
         /// <summary>Unique in the session and alike on every peer; -1 until spawned or, if predicted, confirmed. A later object may reuse it,
         /// but a <see cref="NetworkObjectRef"/> never resolves to that one.</summary>
@@ -483,8 +483,8 @@ namespace Netick.Unity
 
         internal NetId ReferenceId()
         {
-            if (!Alive || Retiring || !IsValid)
-                throw new InvalidOperationException($"'{name}' is not spawned, so it cannot be referenced over the network.");
+            if (!IsValid)
+                throw new InvalidOperationException($"'{name}' is not spawned or is being destroyed, so it cannot be referenced over the network.");
             return NetId;
         }
 

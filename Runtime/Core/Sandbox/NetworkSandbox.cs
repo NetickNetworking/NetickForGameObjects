@@ -911,6 +911,8 @@ namespace Netick.Unity
             ForwardInput    = c.ForwardInput && StartMode is NetworkStartMode.Host or NetworkStartMode.Server or NetworkStartMode.Client;
             CoreConfig      = cfg;
             TickRate        = cfg.TickRate > 0 ? cfg.TickRate : 60f;
+            if (PhysicsRetained)
+                Network.ApplyPhysicsTimestep(PhysicsType, TickRate);
             LagCompensation = c.EnableLagCompensation && StartMode is NetworkStartMode.Host or NetworkStartMode.Server or NetworkStartMode.Client;
             AlphaPrecision  = c.LagCompensationAlphaPrecision;
             MaxRewindTicks  = Math.Max(1, (int)Math.Ceiling(c.MaxRewindTime * TickRate - 1e-3f));

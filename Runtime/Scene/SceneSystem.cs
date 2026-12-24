@@ -634,7 +634,10 @@ namespace Netick.Unity
                 OnMainChanged();
                 _sb.Sim.MoveObjectsInto(rec.Scene, op.Old);
                 for (int i = 0; i < op.Old.Count; i++)
+                {
                     DetachScene(op.Old[i]);
+                    Network.DeactivateSceneRoots(op.Old[i].Scene);
+                }
                 _sb.Sim.BeginStarts();   // the scene's objects and the proxies that waited for it start together
                 try
                 {

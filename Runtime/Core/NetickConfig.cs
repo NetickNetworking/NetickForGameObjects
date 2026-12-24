@@ -22,7 +22,7 @@ namespace Netick.Unity
         [Tooltip("Folders searched for network prefabs.")]
         public string[]            PrefabFolders  = { "Assets" };
 
-        [Tooltip("Network simulation rate, in ticks per second. A client takes it from its server. Default: 60")]
+        [Tooltip("Network simulation rate, in ticks per second. Sets Time.fixedDeltaTime while Netick steps physics (restored on shutdown). A client takes it from its server. Default: 60")]
         [Range(2, 256)] public int       TickRate           = 60;
         [Tooltip("The most time one frame catches up on when the frame rate is low, in seconds: it runs at most this long's worth of " +
                  "ticks, and at least one. After a longer hitch the rest are dropped, not caught up. Default: 0.2")]

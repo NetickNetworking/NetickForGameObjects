@@ -147,7 +147,7 @@ namespace Netick.Unity.Editor
             _versionStyle ??= new GUIStyle(EditorStyles.helpBox) { fontSize = 12, padding = new RectOffset(10, 10, 10, 10) };
             Color was = GUI.backgroundColor;
             GUI.backgroundColor = Color.black;
-            EditorGUILayout.LabelField($"Netick 3 [Beta] - {Network.Version}", _versionStyle);
+            EditorGUILayout.LabelField($"Netick 3 [Beta] - {Network.Version}  (SDK {NetickWorld.SdkVersion})", _versionStyle);
             GUI.backgroundColor = was;
             EditorGUILayout.Space(2f);
         }

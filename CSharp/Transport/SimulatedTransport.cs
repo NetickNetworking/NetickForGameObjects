@@ -38,7 +38,19 @@ namespace Netick
         public NetworkConditions Conditions
         {
             get => _conditions;
-            set => _conditions = value ?? new NetworkConditions();
+            set
+            {
+                _conditions = value ?? new NetworkConditions();
+                SyncBlackout();
+            }
+        }
+
+        private bool IsBlackout => _conditions.Cut || _conditions.PacketLoss >= 1f;
+
+        private void SyncBlackout()
+        {
+            if (_inner is UdpTransport udp)
+                udp.DropAll = IsBlackout;
         }
 
         private static double Now => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
@@ -51,12 +63,17 @@ namespace Netick
 
         public void Poll()
         {
+            SyncBlackout();
             _inner.Poll();
             if (_held.Count > 0)
                 Release(Now);
         }
 
-        public void Send(int connectionId, ReadOnlySpan<byte> data) => Pass(connectionId, data, outgoing: true);
+        public void Send(int connectionId, ReadOnlySpan<byte> data)
+        {
+            SyncBlackout();
+            Pass(connectionId, data, outgoing: true);
+        }
 
         public void Disconnect(int connectionId)
         {
@@ -66,6 +83,8 @@ namespace Netick
 
         public void Stop()
         {
+            if (_inner is UdpTransport udp)
+                udp.DropAll = false;
             _inner.Stop();
             for (int i = 0; i < _held.Count; i++)
                 _held[i].Data.Free();
@@ -128,7 +147,7 @@ namespace Netick
             for (int i = 0; i < _due.Count; i++)
             {
                 Held h = _due[i];
-                if (_host != null && _links.ContainsKey(h.Link))
+                if (_host != null && !IsBlackout && _links.ContainsKey(h.Link))
                     Forward(h.Link, h.Data.Span, h.Outgoing);
 
                 if (_host != null)
