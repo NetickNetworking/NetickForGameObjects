@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using Netick.Unity;
 using UnityEditor;
 using UnityEditor.Build;
@@ -13,12 +15,16 @@ namespace Netick.Unity.Editor
     /// prefabs were made in.</summary>
     public static class NetworkPrefabFinder
     {
-        // Only prefabs that depend on the NetworkObject script are loaded, so a project full of ordinary prefabs costs
-        // one dependency lookup each. After the first search the list follows the assets as they are imported, moved
-        // and deleted; nothing is polled.
+        // Only prefabs that depend on the NetworkObject script (directly or through a base prefab) are loaded, so a
+        // project full of ordinary prefabs never loads them and never walks materials, textures, meshes or other
+        // non-prefab dependencies. After a scan the list follows prefabs as they are imported, moved and deleted.
+
+        private const double ProgressDelayMs = 250.0;
+        private const double ProgressStepMs  = 50.0;
 
         private static string                                             _scriptPath;
-        private static readonly List<(string guid, NetworkObject prefab)> _found = new();
+        private static readonly List<(string guid, NetworkObject prefab)> _found   = new();
+        private static readonly Dictionary<string, bool>                  _depMemo = new(StringComparer.Ordinal);
 
         private static string ScriptPath
         {
@@ -39,19 +45,45 @@ namespace Netick.Unity.Editor
         }
 
         /// <summary>The network prefab at a path, or null: one whose root has a NetworkObject that asks to be listed. The
-        /// prefab is loaded only if it depends on the NetworkObject script at all, directly or through
-        /// the prefab it is a variant of.</summary>
+        /// prefab is loaded only if it depends on the NetworkObject script, directly or through a base prefab.</summary>
         public static NetworkObject PrefabAt(string path)
+        {
+            _depMemo.Clear();
+            try
+            { return PrefabAt(path, _depMemo); }
+            finally { _depMemo.Clear(); }
+        }
+
+        private static NetworkObject PrefabAt(string path, Dictionary<string, bool> memo)
         {
             string script = ScriptPath;
             if (script == null || !path.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase))
                 return null;
-            // The recursive lookup is the cheap one: Unity answers it from its dependency records.
-            // Asking for direct dependencies only, or reading the file, both measured slower.
-            if (Array.IndexOf(AssetDatabase.GetDependencies(path, true), script) < 0)
+            if (!DependsOnScript(path, script, memo))
                 return null;
             var root = AssetDatabase.LoadMainAssetAtPath(path) as GameObject;
             return root != null && root.TryGetComponent(out NetworkObject prefab) && prefab.AddToPrefabList ? prefab : null;
+        }
+
+        // Direct dependencies only, recursing solely into other prefabs (for variants) with per-scan memoization.
+        // Avoids AssetDatabase.GetDependencies(path, true), which walks every material, texture, mesh and audio asset.
+        private static bool DependsOnScript(string path, string script, Dictionary<string, bool> memo)
+        {
+            if (memo.TryGetValue(path, out bool cached))
+                return cached;
+            memo[path] = false;
+            string[] deps = AssetDatabase.GetDependencies(path, false);
+            for (int i = 0; i < deps.Length; i++)
+                if (deps[i] == script)
+                    return memo[path] = true;
+            for (int i = 0; i < deps.Length; i++)
+            {
+                string dep = deps[i];
+                if (dep.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase) && DependsOnScript(dep, script, memo))
+                    return memo[path] = true;
+            }
+
+            return false;
         }
 
         private static bool Within(string path, string[] folders)
@@ -81,20 +113,53 @@ namespace Netick.Unity.Editor
         }
 
         /// <summary>Every network prefab under the folders, ordered by GUID.</summary>
-        public static void Find(string[] folders, List<NetworkObject> results)
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static void Find(string[] folders, List<NetworkObject> results) => Find(folders, results, showProgress: false);
+
+        /// <summary>Every network prefab under the folders, ordered by GUID. When <paramref name="showProgress"/> is
+        /// true in an interactive editor, displays a cancelable progress bar; returns false without modifying
+        /// <paramref name="results"/> if canceled.</summary>
+        public static bool Find(string[] folders, List<NetworkObject> results, bool showProgress)
         {
-            results.Clear();
             _found.Clear();
-            string[] searched = Existing(folders);
-            if (searched.Length > 0)
-                foreach (string guid in AssetDatabase.FindAssets("t:Prefab", searched))
+            _depMemo.Clear();
+            bool      interactive   = showProgress && !Application.isBatchMode;
+            bool      progressShown = false;
+            Stopwatch watch         = interactive ? Stopwatch.StartNew() : null;
+            double    nextUpdateMs  = ProgressDelayMs;
+            try
+            {
+                string[] searched = Existing(folders);
+                if (searched.Length > 0)
                 {
-                    NetworkObject prefab = PrefabAt(AssetDatabase.GUIDToAssetPath(guid));
-                    if (prefab != null)
-                        _found.Add((guid, prefab));
+                    string[] guids = AssetDatabase.FindAssets("t:Prefab", searched);
+                    for (int i = 0; i < guids.Length; i++)
+                    {
+                        if (interactive && watch.Elapsed.TotalMilliseconds >= nextUpdateMs)
+                        {
+                            progressShown = true;
+                            nextUpdateMs  = watch.Elapsed.TotalMilliseconds + ProgressStepMs;
+                            if (EditorUtility.DisplayCancelableProgressBar("Netick: Finding Network Prefabs", $"Scanning prefabs ({i + 1} / {guids.Length})...", (float)i / guids.Length))
+                                return false;
+                        }
+
+                        NetworkObject prefab = PrefabAt(AssetDatabase.GUIDToAssetPath(guids[i]), _depMemo);
+                        if (prefab != null)
+                            _found.Add((guids[i], prefab));
+                    }
                 }
 
-            Sort(results);
+                results.Clear();
+                Sort(results);
+                return true;
+            }
+            finally
+            {
+                _found.Clear();
+                _depMemo.Clear();
+                if (progressShown)
+                    EditorUtility.ClearProgressBar();
+            }
         }
 
         private static void Sort(List<NetworkObject> results)
@@ -129,39 +194,49 @@ namespace Netick.Unity.Editor
             return true;
         }
 
-        /// <summary>Search the settings' folders again. True if its list changed.</summary>
+        /// <summary>Search the settings' folders again. True if its list changed; false if unchanged or canceled.</summary>
         public static bool Refresh(NetickConfig settings)
         {
             if (settings == null || !settings.AutoGetPrefabs)
                 return false;
-            Find(settings.PrefabFolders, _scratch);
+            if (!Find(settings.PrefabFolders, _scratch, showProgress: true))
+                return false;
             return Store(settings);
         }
 
         private static bool Follow(NetickConfig settings, string[] changed)
         {
             _found.Clear();
-            foreach (NetworkObject prefab in settings.Prefabs)
+            _depMemo.Clear();
+            try
             {
-                if (prefab == null || !prefab.AddToPrefabList)
-                    continue;
-                string path = AssetDatabase.GetAssetPath(prefab);
-                if (prefab.transform.parent != null || !Within(path, settings.PrefabFolders))
-                    continue;
-                _found.Add((AssetDatabase.AssetPathToGUID(path), prefab));
-            }
-
-            foreach (string path in changed)
-                if (Within(path, settings.PrefabFolders))
+                foreach (NetworkObject prefab in settings.Prefabs)
                 {
-                    NetworkObject prefab = PrefabAt(path);
-                    if (prefab != null)
-                        _found.Add((AssetDatabase.AssetPathToGUID(path), prefab));
+                    if (prefab == null || !prefab.AddToPrefabList)
+                        continue;
+                    string path = AssetDatabase.GetAssetPath(prefab);
+                    if (prefab.transform.parent != null || !Within(path, settings.PrefabFolders))
+                        continue;
+                    _found.Add((AssetDatabase.AssetPathToGUID(path), prefab));
                 }
 
-            _scratch.Clear();
-            Sort(_scratch);
-            return Store(settings);
+                foreach (string path in changed)
+                    if (Within(path, settings.PrefabFolders))
+                    {
+                        NetworkObject prefab = PrefabAt(path, _depMemo);
+                        if (prefab != null)
+                            _found.Add((AssetDatabase.AssetPathToGUID(path), prefab));
+                    }
+
+                _scratch.Clear();
+                Sort(_scratch);
+                return Store(settings);
+            }
+            finally
+            {
+                _found.Clear();
+                _depMemo.Clear();
+            }
         }
 
         internal static IEnumerable<NetickConfig> AllSettings()
@@ -200,12 +275,6 @@ namespace Netick.Unity.Editor
                 foreach (string path in imported)
                     if (path.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase))
                         _prefabs.Add(path);
-                    else if (path.EndsWith(".asset", StringComparison.OrdinalIgnoreCase) && AssetDatabase.GetMainAssetTypeAtPath(path) == typeof(NetickConfig))
-                    {
-                        var created = AssetDatabase.LoadAssetAtPath<NetickConfig>(path);
-                        if (created != null && created.AutoGetPrefabs && created.Prefabs.Count == 0)
-                            Refresh(created);
-                    }
 
                 foreach (string path in moved)
                     if (path.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase))

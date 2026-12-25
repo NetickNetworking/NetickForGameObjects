@@ -37,9 +37,8 @@ namespace Netick.Unity.Editor
             EditorGUILayout.HelpBox("Every peer of a session must start from the same settings and the same prefab list.", MessageType.Info);
 
             serializedObject.Update();
-            bool   find    = settings.AutoGetPrefabs;
-            string folders = string.Join("\n", settings.PrefabFolders ?? Array.Empty<string>());
-            bool   playing = Application.isPlaying;
+            bool find    = settings.AutoGetPrefabs;
+            bool playing = Application.isPlaying;
 
             if (NetickEditorGUI.Section("SettingsGeneral", "General"))
             {
@@ -180,9 +179,6 @@ namespace Netick.Unity.Editor
             NetickEditorGUI.EndSection();
             serializedObject.ApplyModifiedProperties();
 
-            if (settings.AutoGetPrefabs && (!find || folders != string.Join("\n", settings.PrefabFolders ?? Array.Empty<string>())))
-                NetworkPrefabFinder.Refresh(settings);
-
             EditorGUILayout.Space();
             _problems.Clear();
             settings.Validate(_problems);
@@ -243,7 +239,7 @@ namespace Netick.Unity.Editor
             }
 
             if (settings.Prefabs.Count == 0)
-                EditorGUILayout.HelpBox("No network prefabs in the prefab list.", MessageType.Info);
+                EditorGUILayout.HelpBox(find ? "No network prefabs in the prefab list. Click Regenerate to scan the paths above." : "No network prefabs in the prefab list.", MessageType.Info);
         }
 
         private void DrawOrder()
