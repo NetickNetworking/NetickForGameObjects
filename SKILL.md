@@ -176,6 +176,73 @@ Critical rules:
 - On proxies, fires on the interpolated timeline by default (`OnChangedSource.Auto`). Use `[OnChanged(nameof(Prop), OnChangedSource.Local)]` to fire immediately on arrival instead.
 - For `NetworkArray<T>` / collections, fires once per property with `change.Previous` and `change.Current` views; call `change.GetChangedIndexes(list)` for changed array indices.
 
+### Events Through State: Incrementors & Ring Buffers (Prefer Over Broadcast RPCs)
+
+Avoid broadcast RPCs (`RpcPeers.Everyone`) for frequent gameplay events and effects (jumps, gunshots, hit markers, explosions). Drive them from `[Networked]` state + `[OnChanged]` instead: they stay tick-aligned, follow each proxy's interpolation timeline, respect interest management automatically, and never flood the reliable queue.
+
+- **Single counter (incrementor)** for repeatable events with no extra payload:
+  ```csharp
+  [Networked] public int JumpCount { get; set; }
+
+  // In NetworkFixedUpdate:
+  JumpCount++;
+
+  [OnChanged(nameof(JumpCount))]
+  private void OnJumpCountChanged(OnChangedData<int> change)
+  {
+      if (change.IsCatchingUp || change.Current <= change.Previous) return;
+      PlayJumpSfx();
+  }
+  ```
+- **Ring buffer (`NetworkArray<T>`)** for rapid bursts with payload (hit indicators, projectile launches, muzzle/impact bursts):
+  Write into `array.Set(Cursor % array.Length, data)` and increment `Cursor` (keep `Cursor` `[Networked]` if written in predicted code or when using host migration). **Include a monotonically increasing field (`Incrementor` or `SpawnTick`) inside the element struct** so writing identical parameters twice still changes the slot and fires `[OnChanged]`. Size the array for the largest burst expected within a few network updates, and guard one-shot playback with `if (change.IsCatchingUp) return;`.
+  ```csharp
+  public struct ProjectileShot
+  {
+      [Networked(precision: 0.01f)] public Vector3 Origin   { get; set; }
+      [Networked(precision: 0.01f)] public Vector3 Velocity { get; set; }
+      public int Incrementor;
+  }
+
+  private readonly List<int> _changed = new();
+
+  [Networked]              private int                          _shotCursor { get; set; }
+  [Networked(capacity: 8)] public  NetworkArray<ProjectileShot> Shots       { get; }
+
+  private void FireProjectile(Vector3 origin, Vector3 velocity)
+  {
+      int next = _shotCursor + 1;
+      _shotCursor = next;
+      Shots.Set(next % Shots.Length, new ProjectileShot
+      {
+          Origin = origin, Velocity = velocity, Incrementor = next
+      });
+  }
+
+  [OnChanged(nameof(Shots))]
+  private void OnShotsChanged(OnChangedData<NetworkArray<ProjectileShot>> change)
+  {
+      if (change.IsCatchingUp) return;
+      change.GetChangedIndexes(_changed);
+      foreach (int i in _changed)
+      {
+          ProjectileShot s = change.Current[i];
+          // Each peer spawns a local pooled projectile and simulates flight + visual impact locally:
+          SpawnLocalProjectile(s.Origin, s.Velocity);
+      }
+  }
+  ```
+
+### Syncing Projectiles, Particles & Short-Lived Effects (3 Approaches)
+
+Choose the representation based on count, lifetime, and whether flight/motion needs authoritative mid-flight updates:
+
+| Approach | How it works | Pros | Cons | Best for |
+| --- | --- | --- | --- | --- |
+| **1. One `NetworkObject` each** | Spawn with `Sandbox.NetworkInstantiate` (use `InitializePool`; optional `predictionKey` for predicted spawn). | Full individual lifecycle, built-in `NetworkTransform`/interpolation, per-object AoI & sync divisors, easy `NetworkObjectRef`, late joiners see active instances automatically. | Highest CPU, memory, bandwidth, and `MaxObjects` cost per instance. | Low-to-moderate counts with complex, physics-driven, or interactable behavior (rockets, grenades, mines, homing missiles, persistent hazards). |
+| **2. `NetworkArray<T>` ring buffer (initial conditions only)** | Sync only the initial firing/emission conditions (`Origin`, `Velocity`, `SpawnTick`, `Incrementor`) once in a ring buffer. `[OnChanged]` (`GetChangedIndexes`) spawns a local pooled projectile/particle on each peer that simulates flight and calculates visual impact locally (server runs authoritative hit/damage checks separately and replicates the resulting state, e.g. `Health`). | Minimal bandwidth (sent **once** on fire, zero per-tick updates and no impact RPC needed), zero `NetworkObject` / `MaxObjects` overhead, handles rapid fire and bursts cleanly. | No live mid-flight course corrections if the trajectory changes unpredictably; late joiners or peers entering interest miss already-fired entries unless you fast-forward recent `SpawnTick`s manually. | Fast bullets, ballistic projectiles, tracers, muzzle flashes, sparks, explosions, debris/particle bursts, shell casings. |
+| **3. `NetworkArray<T>` / `NetworkUnorderedList<T>` (actively synced state)** | A manager or weapon `NetworkBehaviour` stores live per-instance state (`Position`, `Velocity`, `Active`, quantized via `[Networked(precision: ...)]`), updates all active slots in `NetworkFixedUpdate`, and drives pooled local visuals/particles in `NetworkRender`. | Avoids per-instance `NetworkObject` / `MaxObjects` / callback overhead while keeping every instance authoritatively synced mid-flight (bounces, steering, homing, collisions) and automatically visible to late joiners. | Shares one interest group / sync rate with its owning object (partition by zone/player if needed); requires manual visual pooling/smoothing; ongoing bandwidth scales with active slot count. | Many simultaneous actively steered/bouncing projectiles, bullet-hell swarms, or persistent active particle/hazard fields where individual `NetworkObject`s are too heavy but initial-conditions-only simulation would drift. |
+
 ---
 
 ## 6. Input, Writing Prediction Code & Predicted Spawning (Host-Client)
@@ -289,7 +356,7 @@ if (input.Fire && !isDuplicated)
 
 ## 8. RPCs & Raw Data (`SendData`)
 
-Prefer `[Networked]` state over RPCs for persistent state; use RPCs for discrete one-shot events (or in P2P, asking another peer's state owner to act on its object).
+Prefer `[Networked]` state (including incrementors and `NetworkArray<T>` ring buffers with `[OnChanged]`) over broadcast RPCs for gameplay events and effects; use RPCs for targeted notifications, chat/UI, one-off setup, or (in P2P) asking another peer's state owner to act on its object.
 
 ```csharp
 [Rpc(source: RpcPeers.InputOwner, target: RpcPeers.StateOwner, isReliable: true, localInvoke: false)]
@@ -413,7 +480,7 @@ Before finalizing Netick code, verify every item below:
 1. **No `[Networked]` writes inside `[OnChanged]`** (render-time only; move gameplay to `NetworkFixedUpdate` and pre-tick Unity sync to `NetcodeIntoGameEngine`).
 2. **No `UnityEngine.Debug` or global `Physics.*`** inside networked runtime code - use `Sandbox.Log*` / `NetickLogger` and `Sandbox.Physics` / `Sandbox.Physics2D`.
 3. **Gate multi-peer callbacks:** `OnPlayerJoined`, `OnPlayerLeft`, `OnPeerConnected`, `OnPeerDisconnected` run on every peer (`if (!sandbox.IsServer) return;` for server logic); `OnInputOwnerChanged` runs on every peer and at spawn (`if (IsInputOwner)` for local camera/HUD).
-4. **Mark frequent/disposable RPCs `isReliable: false`** (Netick 3 RPCs default to `isReliable: true`), and set `source:` on every state-changing RPC.
+4. **Prefer `[Networked]` incrementors and `NetworkArray<T>` ring buffers over broadcast RPCs** for frequent gameplay effects/projectiles; mark remaining frequent/disposable RPCs `isReliable: false` (Netick 3 RPCs default to `isReliable: true`), and set `source:` on every state-changing RPC.
 5. **Check `isDuplicated`** on one-shot actions (`Fire`, `Jump`) in `NetworkFixedUpdate`, and accumulate one-shot inputs via `Sandbox.GetInput<T>()` in `OnInput`.
 6. **Mutate struct `Span<T>` arrays on a local copy** and assign the struct property back; use `.Set(i, v)` on collection properties.
 7. **Set interest areas/groups once on change**, never in a per-tick loop.
