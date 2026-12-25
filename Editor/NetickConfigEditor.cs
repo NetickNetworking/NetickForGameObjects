@@ -52,7 +52,6 @@ namespace Netick.Unity.Editor
                     Field("MaxObjects", "Max Objects", NetickConfig.MaxObjectsCap);
                     Field("Authoritative", "Authoritative");
                     Field("Predict", "Predict");
-                    Field("MaxPredictedTicks", "Max Predicted Ticks");
                     Field("PhysicsPrediction", "Physics Prediction");
                     Field("PhysicsType", "Physics Type");
                     Field("InvokeRenderInHeadless", "Invoke Render In Headless");
@@ -155,6 +154,7 @@ namespace Netick.Unity.Editor
                     Field("ExtraInterpolationDelay", "Extra Interpolation Delay");
                     Field("MaxInterpolationDelay", "Max Interpolation Delay");
                     Field("MaxAllowedTimestep", "Max Allowed Timestep");
+                    Field("MaxPredictedTicks", "Max Predicted Ticks");
                     Field("ReconnectAttempts", "Reconnect Attempts");
                     Field("ReconnectDelaySeconds", "Reconnect Delay");
                     Field("InputDelayMilliseconds", "Input Delay Milliseconds");
