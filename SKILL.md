@@ -143,6 +143,20 @@ Rules for `[Networked]`:
   - Use `.Set(index, value)` on views read from a property (C# disallows `MyArray[0] = 5` on a property return value unless copied to a local first).
   - Keys/elements are compared byte-for-byte; structs with compiler padding cannot be keys.
   - Collections cannot live inside structs or RPC parameters.
+- **Quantizing float-based types in collections & structs (wrapper struct pattern):**
+  `NetworkArray<float>`, `NetworkArray<Vector3>`, `NetworkUnorderedList<Quaternion>`, `NetworkDictionary<int, Vector3>`, struct `Span<Vector3>`, and plain struct fields store **raw IEEE-754 floats** — they are **not** quantized, so tiny changes flip many bits and delta-compress poorly. For any float-based type (`float`, `Vector2`, `Vector3`, `Quaternion`, `Color`, `Angle`) inside a collection or `Span<T>`, wrap it in a struct with a `[Networked(precision: ...)]` auto-property (`{ get; set; }`) so it stores quantized integers and compresses well:
+  ```csharp
+  public struct QuantizedVector3
+  {
+      [Networked(precision: 0.01f)] public Vector3 Value { get; set; }
+      public static implicit operator Vector3(QuantizedVector3 q) => q.Value;
+      public static implicit operator QuantizedVector3(Vector3 v) => new() { Value = v };
+  }
+
+  // Prefer this over NetworkArray<Vector3>:
+  [Networked(capacity: 32)] public NetworkArray<QuantizedVector3> Positions { get; }
+  ```
+  *(Inside multi-field structs, put `[Networked(precision: ...)]` directly on each float-based auto-property `{ get; set; }` rather than leaving it as a raw field.)*
 - **Relevancy:**
   - `Relevancy.Everyone` (default)
   - `Relevancy.InputOwner` - sent only to input owner (and everyone when `PredictionMode == Everyone`).
@@ -487,3 +501,4 @@ Before finalizing Netick code, verify every item below:
 8. **Use `NetworkAnimator` methods** in `NetworkFixedUpdate` (never `Animator.Set*`), and **Playables API** (not Mecanim) for lag-compensated hitbox rigs.
 9. **Call `Teleport()`** for instant position/rotation jumps and `NetworkReset()` to clear non-networked fields on pooled/predicted-spawn objects.
 10. **Do not use Netick 2 names:** `IsOwner` -> `IsStateOwner`, `IsInputSource` -> `IsInputOwner`, `NetworkPlayer` -> `NetworkPlayerId`, `NetworkObject.SetParent` -> `NetworkParentable.SetParent`, `ResetInterpolationBuffers` -> `Teleport`, `[Networked(size: n)]` -> `[Networked(capacity: n)]`.
+11. **Don't store raw `float`/`Vector2`/`Vector3`/`Quaternion`/`Color` directly in `NetworkArray<T>` / collections or plain struct fields** — wrap them in a struct with a `[Networked(precision: ...)]` auto-property (`{ get; set; }`) so they quantize and delta-compress properly.
