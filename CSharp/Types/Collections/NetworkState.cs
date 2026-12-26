@@ -4,6 +4,25 @@ using System.Runtime.CompilerServices;
 
 namespace Netick
 {
+    /// <summary>How a collection view encodes a float-based element or key into state words when quantized.</summary>
+    public enum QuantizedFormat : byte
+    {
+        /// <summary>Raw bytes (no quantization).</summary>
+        None     = 0,
+        /// <summary>One float encoded as round(value * q).</summary>
+        Float1   = 1,
+        /// <summary>Two consecutive floats (such as Vector2 or Float2).</summary>
+        Float2   = 2,
+        /// <summary>Three consecutive floats (such as Vector3 or Float3).</summary>
+        Float3   = 3,
+        /// <summary>Four consecutive floats (such as Color, Vector4 or Float4).</summary>
+        Float4   = 4,
+        /// <summary>A rotation quaternion (x, y, z, w) stored as smallest-three plus the dropped component index.</summary>
+        Rotation = 5,
+        /// <summary>An angle in degrees wrapped to [0, 360) and encoded as round(degrees * q).</summary>
+        Angle    = 6,
+    }
+
     /// <summary>How a collection view lays out its words, for a tool that must reserve state for one
     /// without running it: <c>HeaderWords + capacity * (EntryWords + the words of each type argument)</c>,
     /// where a type argument takes its size rounded up to whole words.</summary>
@@ -55,6 +74,147 @@ namespace Netick
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void Empty(string collection) => throw new InvalidOperationException($"{collection} is empty.");
+    }
+
+    internal static unsafe class ElementCodec
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static QuantizedFormat Validate<T>(int inversePrecision, QuantizedFormat format) where T : unmanaged
+        {
+            if (inversePrecision <= 0 || format == QuantizedFormat.None)
+                return QuantizedFormat.None;
+            int expected = format switch
+            {
+                QuantizedFormat.Float1 => 4,
+                QuantizedFormat.Angle => 4,
+                QuantizedFormat.Float2 => 8,
+                QuantizedFormat.Float3 => 12,
+                QuantizedFormat.Float4 => 16,
+                QuantizedFormat.Rotation => 16,
+                _ => -1,
+            };
+            if (expected < 0 || sizeof(T) != expected)
+                RefuseFormat(typeof(T), format);
+            return format;
+        }
+
+        private static void RefuseFormat(Type type, QuantizedFormat format)
+            => throw new ArgumentException($"{type.Name} does not match quantized format {format}.", nameof(format));
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static T Read<T>(int* words, int q, QuantizedFormat format) where T : unmanaged
+            => format == QuantizedFormat.None ? *(T*)words : ReadQuantized<T>(words, q, format);
+
+        private static T ReadQuantized<T>(int* words, int q, QuantizedFormat format) where T : unmanaged
+        {
+            switch (format)
+            {
+                case QuantizedFormat.Float1:
+                    {
+                        float v = Quantization.Decode(words[0], q);
+                        return *(T*)&v;
+                    }
+                case QuantizedFormat.Float2:
+                    {
+                        Float2 v = Quantization.ReadFloat2(words, q);
+                        return *(T*)&v;
+                    }
+                case QuantizedFormat.Float3:
+                    {
+                        Float3 v = Quantization.ReadFloat3(words, q);
+                        return *(T*)&v;
+                    }
+                case QuantizedFormat.Float4:
+                    {
+                        Float4 v = Quantization.ReadFloat4(words, q);
+                        return *(T*)&v;
+                    }
+                case QuantizedFormat.Rotation:
+                    {
+                        Float4 v = Quantization.ReadRotation(words, q);
+                        return *(T*)&v;
+                    }
+                case QuantizedFormat.Angle:
+                    {
+                        float v = Quantization.WrapAngle(Quantization.Decode(words[0], q));
+                        return *(T*)&v;
+                    }
+                default:
+                    return *(T*)words;
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static void Write<T>(int* words, T value, int q, QuantizedFormat format, bool keepHysteresis) where T : unmanaged
+        {
+            if (format == QuantizedFormat.None)
+            {
+                *(T*)words = value;
+                return;
+            }
+
+            WriteQuantized(words, value, q, format, keepHysteresis);
+        }
+
+        private static void WriteQuantized<T>(int* words, T value, int q, QuantizedFormat format, bool keepHysteresis) where T : unmanaged
+        {
+            switch (format)
+            {
+                case QuantizedFormat.Float1:
+                    words[0] = Quantization.Encode(*(float*)&value, q);
+                    return;
+                case QuantizedFormat.Float2:
+                    Quantization.WriteFloat2(words, *(Float2*)&value, q);
+                    return;
+                case QuantizedFormat.Float3:
+                    Quantization.WriteFloat3(words, *(Float3*)&value, q);
+                    return;
+                case QuantizedFormat.Float4:
+                    Quantization.WriteFloat4(words, *(Float4*)&value, q);
+                    return;
+                case QuantizedFormat.Rotation:
+                    if (!keepHysteresis)
+                        words[3] = 0;
+                    Quantization.WriteRotation(words, *(Float4*)&value, q);
+                    return;
+                case QuantizedFormat.Angle:
+                    words[0] = Quantization.EncodeAngle(*(float*)&value, q);
+                    return;
+                default:
+                    *(T*)words = value;
+                    return;
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static T Encode<T>(T value, int q, QuantizedFormat format) where T : unmanaged
+        {
+            if (format == QuantizedFormat.None)
+                return value;
+            T encoded = default;
+            WriteQuantized((int*)&encoded, value, q, format, keepHysteresis: false);
+            return encoded;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static bool Equal<T>(int* slot, T* encodedCanonical, T rawItem, int q, QuantizedFormat format) where T : unmanaged
+        {
+            if (Bits<T>.Equal((T*)slot, encodedCanonical))
+                return true;
+            return format == QuantizedFormat.Rotation && slot[3] != ((int*)encodedCanonical)[3] && EqualRotation(slot, (int*)encodedCanonical, rawItem, q);
+        }
+
+        private static bool EqualRotation<T>(int* slot, int* encodedCanonical, T rawItem, int q) where T : unmanaged
+        {
+            int* tmp = stackalloc int[4];
+            tmp[3] = slot[3];
+            Quantization.WriteRotation(tmp, *(Float4*)&rawItem, q);
+            if (tmp[0] == slot[0] && tmp[1] == slot[1] && tmp[2] == slot[2] && tmp[3] == slot[3])
+                return true;
+            tmp[3] = 0;
+            Quantization.WriteRotation(tmp, Quantization.ReadRotation(slot, q), q);
+            return tmp[0] == encodedCanonical[0] && tmp[1] == encodedCanonical[1] && tmp[2] == encodedCanonical[2] && tmp[3] == encodedCanonical[3];
+        }
     }
 
     /// <summary>A collection view is bound to the state of one entity. As an element, a key or a field

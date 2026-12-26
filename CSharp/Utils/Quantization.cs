@@ -16,6 +16,27 @@ namespace Netick
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static float Decode(int word, int q) => word / (float)q;
 
+        /// <summary><paramref name="degrees"/> brought into [0, 360).</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static float WrapAngle(float degrees)
+        {
+            if (float.IsNaN(degrees) || float.IsInfinity(degrees))
+                return 0f;
+            degrees %= 360f;
+            if (degrees < 0f)
+                degrees += 360f;
+            return degrees == 0f || degrees >= 360f ? 0f : degrees;
+        }
+
+        /// <summary>Encode an angle in degrees wrapped to [0, 360) at inverse precision <paramref name="q"/>,
+        /// folding values that round to 360° back to 0 so the stored word matches the read-back angle.</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static int EncodeAngle(float degrees, int q)
+        {
+            int word = Encode(WrapAngle(degrees), q);
+            return (long)word >= 360L * q ? 0 : word;
+        }
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void WriteFloat2(int* words, Float2 v, int q)
         {

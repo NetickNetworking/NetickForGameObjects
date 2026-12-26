@@ -1121,6 +1121,7 @@ namespace Netick.Unity.CodeGen
             var reset = Resolve(module, NetworkBehaviourFullName).Methods.First(x => x.Name == "ResetArray");
             foreach (var (p, starting, offset, rel) in arrays)
             {
+                CollectionQuantization(p, out int q, out int format0, out _);
                 var call = new GenericInstanceMethod(module.ImportReference(reset));
                 call.GenericArguments.Add(module.ImportReference(((GenericInstanceType)p.PropertyType).GenericArguments[0]));
                 il.Append(il.Create(OpCodes.Ldarg_0));
@@ -1129,6 +1130,8 @@ namespace Netick.Unity.CodeGen
                 il.Append(il.Create(OpCodes.Ldc_I4, CapacityOf(p)));
                 il.Append(il.Create(OpCodes.Ldarg_0));
                 il.Append(il.Create(OpCodes.Ldfld, starting));
+                il.Append(il.Create(OpCodes.Ldc_I4, q));
+                il.Append(il.Create(OpCodes.Ldc_I4, format0));
                 il.Append(il.Create(OpCodes.Call, call));
             }
 
@@ -1882,19 +1885,55 @@ namespace Netick.Unity.CodeGen
             return true;
         }
 
-        private Comp ResolveComp(PropertyDefinition p)
+        private static int InversePrecisionOf(PropertyDefinition p)
         {
-            var   attr      = p.CustomAttributes.First(a => a.AttributeType.FullName == NetworkedAttrFullName);
+            var attr = p.CustomAttributes.FirstOrDefault(a => a.AttributeType.FullName == NetworkedAttrFullName);
+            if (attr == null)
+                return 0;
             float precision = 0.001f;
             if (attr.ConstructorArguments.Count > 0 && attr.ConstructorArguments[0].Value is float f)
                 precision = f;
             if (!float.IsFinite(precision) || precision <= 0f)
-                return default;
-
+                return 0;
             double inv = Math.Ceiling(1.0 / precision);
-            if (inv > int.MaxValue)
+            return inv > int.MaxValue ? 0 : Math.Max(1, (int)inv);
+        }
+
+        // Matches Netick.QuantizedFormat.
+        private static int CollectionQuantizedFormat(TypeReference type) => type.FullName switch
+        {
+            "System.Single" => 1,
+            "UnityEngine.Vector2" => 2,
+            "UnityEngine.Vector3" => 3,
+            "UnityEngine.Vector4" => 4,
+            "UnityEngine.Color" => 4,
+            "UnityEngine.Quaternion" => 5,
+            "Netick.Unity.Angle" => 6,
+            "Netick.Float2" => 2,
+            "Netick.Float3" => 3,
+            "Netick.Float4" => 4,
+            "System.Numerics.Vector2" => 2,
+            "System.Numerics.Vector3" => 3,
+            "System.Numerics.Vector4" => 4,
+            "System.Numerics.Quaternion" => 5,
+            _ => 0,
+        };
+
+        private static void CollectionQuantization(PropertyDefinition p, out int q, out int format0, out int format1)
+        {
+            var args = ((GenericInstanceType)p.PropertyType).GenericArguments;
+            q       = InversePrecisionOf(p);
+            format0 = q > 0 ? CollectionQuantizedFormat(args[0]) : 0;
+            format1 = q > 0 && args.Count > 1 ? CollectionQuantizedFormat(args[1]) : 0;
+            if (format0 == 0 && format1 == 0)
+                q = 0;
+        }
+
+        private Comp ResolveComp(PropertyDefinition p)
+        {
+            int q = InversePrecisionOf(p);
+            if (q == 0)
                 return default;
-            int    q  = Math.Max(1, (int)inv);
             string fn = p.PropertyType.FullName;
             if (fn == "System.Single")
                 return new Comp { On = true, IsFloat = true, Q = q };
@@ -1967,25 +2006,23 @@ namespace Netick.Unity.CodeGen
 
         private static int QuantizationOf(PropertyDefinition p)
         {
-            var attr = p.CustomAttributes.FirstOrDefault(a => a.AttributeType.FullName == NetworkedAttrFullName);
-            if (attr == null)
-                return 0;
-            float precision = 0.001f;
-            if (attr.ConstructorArguments.Count > 0 && attr.ConstructorArguments[0].Value is float f)
-                precision = f;
-            if (!float.IsFinite(precision) || precision <= 0f)
-                return 0;
-            double inv = Math.Ceiling(1.0 / precision);
-            if (inv > int.MaxValue)
+            if (CollectionLayout(p.PropertyType) != null)
+            {
+                CollectionQuantization(p, out int cq, out _, out _);
+                return cq;
+            }
+
+            int q = InversePrecisionOf(p);
+            if (q == 0)
                 return 0;
             return p.PropertyType.FullName switch
             {
-                "System.Single" => Math.Max(1, (int)inv),
-                "UnityEngine.Vector2" => Math.Max(1, (int)inv),
-                "UnityEngine.Vector3" => Math.Max(1, (int)inv),
-                "UnityEngine.Quaternion" => Math.Max(1, (int)inv),
-                "UnityEngine.Color" => Math.Max(1, (int)inv),
-                "Netick.Unity.Angle" => Math.Max(1, (int)inv),
+                "System.Single" => q,
+                "UnityEngine.Vector2" => q,
+                "UnityEngine.Vector3" => q,
+                "UnityEngine.Quaternion" => q,
+                "UnityEngine.Color" => q,
+                "Netick.Unity.Angle" => q,
                 _ => 0,
             };
         }
@@ -2978,6 +3015,7 @@ namespace Netick.Unity.CodeGen
                     return null;
                 }
 
+            CollectionQuantization(p, out int q, out int format0, out int format1);
             var call = new GenericInstanceMethod(module.ImportReference(accessor));
             foreach (var argument in view.GenericArguments)
                 call.GenericArguments.Add(module.ImportReference(argument));
@@ -2992,6 +3030,10 @@ namespace Netick.Unity.CodeGen
             il.Append(il.Create(OpCodes.Ldc_I4, offset * 4));
             il.Append(il.Create(OpCodes.Ldc_I4, CapacityOf(p)));
             il.Append(il.Create(OpCodes.Ldc_I4, rel));
+            il.Append(il.Create(OpCodes.Ldc_I4, q));
+            il.Append(il.Create(OpCodes.Ldc_I4, format0));
+            if (view.GenericArguments.Count > 1)
+                il.Append(il.Create(OpCodes.Ldc_I4, format1));
             il.Append(il.Create(OpCodes.Call, call));
             il.Append(il.Create(OpCodes.Ret));
             if (!array)
@@ -3059,11 +3101,17 @@ namespace Netick.Unity.CodeGen
             dataCtor.Parameters.Add(new ParameterDefinition(module.TypeSystem.Int32));
             dataCtor.Parameters.Add(new ParameterDefinition(module.TypeSystem.Boolean));
 
-            var il = m2.Body.GetILProcessor();
+            CollectionQuantization(p, out int q, out int format0, out int format1);
+            bool hasTwoArgs = ((GenericInstanceType)p.PropertyType).GenericArguments.Count > 1;
+            var  il         = m2.Body.GetILProcessor();
             for (int i = 0; i < 2; i++)
             {
                 il.Append(il.Create(i == 0 ? OpCodes.Ldarg_1 : OpCodes.Ldarg_2));
                 il.Append(il.Create(OpCodes.Ldc_I4, CapacityOf(p)));
+                il.Append(il.Create(OpCodes.Ldc_I4, q));
+                il.Append(il.Create(OpCodes.Ldc_I4, format0));
+                if (hasTwoArgs)
+                    il.Append(il.Create(OpCodes.Ldc_I4, format1));
                 il.Append(il.Create(OpCodes.Call, readOnly));
                 il.Append(il.Create(i == 0 ? OpCodes.Stloc_0 : OpCodes.Stloc_1));
             }

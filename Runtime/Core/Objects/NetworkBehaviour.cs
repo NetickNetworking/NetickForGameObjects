@@ -381,34 +381,41 @@ namespace Netick.Unity
 
         /// <summary>A networked array of `length` T at the aligned `localByte` of a slice. Assign through a local (`var a = GetArray&lt;int&gt;(0, 4);
         /// a[i] = v;`): C# won't write an indexer on a temporary (CS1612).</summary>
-        protected unsafe NetworkArray<T> GetArray<T>(int localByte, int length, Relevancy relevancy = Relevancy.Everyone) where T : unmanaged
-            => NetworkArray<T>.Over(CollectionWords(localByte, NetworkArray<T>.BytesFor(length), relevancy), length);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        protected unsafe NetworkArray<T> GetArray<T>(int localByte, int length, Relevancy relevancy = Relevancy.Everyone, int inversePrecision = 0, QuantizedFormat format = QuantizedFormat.None) where T : unmanaged
+            => NetworkArray<T>.Over(CollectionWords(localByte, NetworkArray<T>.BytesFor(length), relevancy), length, readOnly: false, inversePrecision, format);
 
         /// <summary>A networked FIFO queue of `capacity` T at the aligned `localByte`.</summary>
-        protected unsafe NetworkQueue<T> GetQueue<T>(int localByte, int capacity, Relevancy relevancy = Relevancy.Everyone) where T : unmanaged
-            => NetworkQueue<T>.Over(CollectionWords(localByte, NetworkQueue<T>.BytesFor(capacity), relevancy), capacity);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        protected unsafe NetworkQueue<T> GetQueue<T>(int localByte, int capacity, Relevancy relevancy = Relevancy.Everyone, int inversePrecision = 0, QuantizedFormat format = QuantizedFormat.None) where T : unmanaged
+            => NetworkQueue<T>.Over(CollectionWords(localByte, NetworkQueue<T>.BytesFor(capacity), relevancy), capacity, readOnly: false, inversePrecision, format);
 
         /// <summary>A networked list of up to `capacity` T at the aligned `localByte`.</summary>
-        protected unsafe NetworkUnorderedList<T> GetUnorderedList<T>(int localByte, int capacity, Relevancy relevancy = Relevancy.Everyone) where T : unmanaged
-            => NetworkUnorderedList<T>.Over(CollectionWords(localByte, NetworkUnorderedList<T>.BytesFor(capacity), relevancy), capacity);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        protected unsafe NetworkUnorderedList<T> GetUnorderedList<T>(int localByte, int capacity, Relevancy relevancy = Relevancy.Everyone, int inversePrecision = 0, QuantizedFormat format = QuantizedFormat.None) where T : unmanaged
+            => NetworkUnorderedList<T>.Over(CollectionWords(localByte, NetworkUnorderedList<T>.BytesFor(capacity), relevancy), capacity, readOnly: false, inversePrecision, format);
 
         /// <summary>A networked LIFO stack of `capacity` T at the aligned `localByte`.</summary>
-        protected unsafe NetworkStack<T> GetStack<T>(int localByte, int capacity, Relevancy relevancy = Relevancy.Everyone) where T : unmanaged
-            => NetworkStack<T>.Over(CollectionWords(localByte, NetworkStack<T>.BytesFor(capacity), relevancy), capacity);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        protected unsafe NetworkStack<T> GetStack<T>(int localByte, int capacity, Relevancy relevancy = Relevancy.Everyone, int inversePrecision = 0, QuantizedFormat format = QuantizedFormat.None) where T : unmanaged
+            => NetworkStack<T>.Over(CollectionWords(localByte, NetworkStack<T>.BytesFor(capacity), relevancy), capacity, readOnly: false, inversePrecision, format);
 
         /// <summary>A networked dictionary of up to `capacity` entries at the aligned `localByte`. Keys are compared by their bytes.</summary>
-        protected unsafe NetworkDictionary<TKey, TValue> GetDictionary<TKey, TValue>(int localByte, int capacity, Relevancy relevancy = Relevancy.Everyone)
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        protected unsafe NetworkDictionary<TKey, TValue> GetDictionary<TKey, TValue>(int localByte, int capacity, Relevancy relevancy = Relevancy.Everyone, int inversePrecision = 0, QuantizedFormat keyFormat = QuantizedFormat.None, QuantizedFormat valueFormat = QuantizedFormat.None)
             where TKey : unmanaged
             where TValue : unmanaged
-            => NetworkDictionary<TKey, TValue>.Over(CollectionWords(localByte, NetworkDictionary<TKey, TValue>.BytesFor(capacity), relevancy), capacity);
+            => NetworkDictionary<TKey, TValue>.Over(CollectionWords(localByte, NetworkDictionary<TKey, TValue>.BytesFor(capacity), relevancy), capacity, readOnly: false, inversePrecision, keyFormat, valueFormat);
 
         /// <summary>A networked hash set of up to `capacity` T at the aligned `localByte`. Items are compared by their bytes.</summary>
-        protected unsafe NetworkHashSet<T> GetHashSet<T>(int localByte, int capacity, Relevancy relevancy = Relevancy.Everyone) where T : unmanaged
-            => NetworkHashSet<T>.Over(CollectionWords(localByte, NetworkHashSet<T>.BytesFor(capacity), relevancy), capacity);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        protected unsafe NetworkHashSet<T> GetHashSet<T>(int localByte, int capacity, Relevancy relevancy = Relevancy.Everyone, int inversePrecision = 0, QuantizedFormat format = QuantizedFormat.None) where T : unmanaged
+            => NetworkHashSet<T>.Over(CollectionWords(localByte, NetworkHashSet<T>.BytesFor(capacity), relevancy), capacity, readOnly: false, inversePrecision, format);
 
         /// <summary>A networked <see cref="NetworkLinkedList{T}"/> of up to `capacity` T at the aligned `localByte`.</summary>
-        protected unsafe NetworkLinkedList<T> GetLinkedList<T>(int localByte, int capacity, Relevancy relevancy = Relevancy.Everyone) where T : unmanaged
-            => NetworkLinkedList<T>.Over(CollectionWords(localByte, NetworkLinkedList<T>.BytesFor(capacity), relevancy), capacity);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        protected unsafe NetworkLinkedList<T> GetLinkedList<T>(int localByte, int capacity, Relevancy relevancy = Relevancy.Everyone, int inversePrecision = 0, QuantizedFormat format = QuantizedFormat.None) where T : unmanaged
+            => NetworkLinkedList<T>.Over(CollectionWords(localByte, NetworkLinkedList<T>.BytesFor(capacity), relevancy), capacity, readOnly: false, inversePrecision, format);
 
         /// <summary>Generated: flush [Networked] backing fields into state (state owner, at spawn) and every peer's change-callback baseline.</summary>
         public virtual void InternalReset() { }
@@ -510,9 +517,9 @@ namespace Netick.Unity
         }
 
         /// <summary>A [Networked] array's starting values in <paramref name="slice"/>, zero past the last one given.</summary>
-        protected unsafe void ResetArray<T>(int* slice, int localByte, int length, T[] values) where T : unmanaged
+        protected unsafe void ResetArray<T>(int* slice, int localByte, int length, T[] values, int inversePrecision = 0, QuantizedFormat format = QuantizedFormat.None) where T : unmanaged
         {
-            var array = NetworkArray<T>.Over((int*)((byte*)slice + localByte), length);
+            var array = NetworkArray<T>.Over((int*)((byte*)slice + localByte), length, readOnly: false, inversePrecision, format);
             int given = values == null ? 0 : Math.Min(values.Length, length);
             for (int i = 0; i < given; i++)
                 array[i] = values[i];

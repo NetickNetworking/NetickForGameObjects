@@ -13,11 +13,12 @@ namespace Netick
     {
         [ThreadStatic] private static List<T> _starting;
 
-        private readonly int* _base;
-        private readonly int  _len;
-        private readonly int  _ew;
-
-        private readonly bool _readOnly;
+        private readonly int*            _base;
+        private readonly int             _len;
+        private readonly int             _ew;
+        private readonly int             _q;
+        private readonly bool            _readOnly;
+        private readonly QuantizedFormat _format;
 
         /// <summary>Bytes a NetworkArray of `length` T occupies.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -32,28 +33,35 @@ namespace Netick
             _starting.Clear();
         }
 
-        internal NetworkArray(int* elemBase, int length, bool readOnly = false)
+        internal NetworkArray(int* elemBase, int length, bool readOnly = false, int q = 0, QuantizedFormat format = QuantizedFormat.None)
         {
             _readOnly = readOnly;
             _base     = elemBase;
             _len      = length;
             _ew       = (sizeof(T) + 3) / 4;
+            _format   = format;
+            _q        = format == QuantizedFormat.None ? 0 : q;
         }
 
         /// <summary>A read-only view over words that are not an entity's live state: the previous value
         /// in a change callback, a recorded frame. Valid only while that memory is.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static NetworkArray<T> ReadOnly(int* words, int length) => new NetworkArray<T>(words, length, readOnly: true);
+        public static NetworkArray<T> ReadOnly(int* words, int length, int inversePrecision = 0, QuantizedFormat format = QuantizedFormat.None)
+        {
+            format = ElementCodec.Validate<T>(inversePrecision, format);
+            return new NetworkArray<T>(words, length, readOnly: true, inversePrecision, format);
+        }
 
         /// <summary>A view over words the caller holds and sized with <see cref="BytesFor"/>, such as its own slice of an
         /// entity's state. Null words read as empty, like a view bound before its entity has state.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static NetworkArray<T> Over(int* words, int length, bool readOnly = false)
+        public static NetworkArray<T> Over(int* words, int length, bool readOnly = false, int inversePrecision = 0, QuantizedFormat format = QuantizedFormat.None)
         {
             Element<T>.Check();
             if (length < 0)
                 throw new ArgumentOutOfRangeException(nameof(length));
-            return new NetworkArray<T>(words, length, readOnly);
+            format = ElementCodec.Validate<T>(inversePrecision, format);
+            return new NetworkArray<T>(words, length, readOnly, inversePrecision, format);
         }
 
         /// <summary>Bind a view over the array stored at the 4-byte-aligned `byteOffset` in state. Writing is
@@ -61,8 +69,8 @@ namespace Netick
         /// DetectLocalWrites once after proxy writes join. Views stay valid through destruction
         /// callbacks, where writes are never synced, and expire at batch end/pop.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static NetworkArray<T> Bind(NetickWorld world, NetickEntityId entity, int byteOffset, int length, bool readOnly = false)
-            => Over(NetworkState.Bind(world, entity, byteOffset, BytesFor(length), ref readOnly), length, readOnly);
+        public static NetworkArray<T> Bind(NetickWorld world, NetickEntityId entity, int byteOffset, int length, bool readOnly = false, int inversePrecision = 0, QuantizedFormat format = QuantizedFormat.None)
+            => Over(NetworkState.Bind(world, entity, byteOffset, BytesFor(length), ref readOnly), length, readOnly, inversePrecision, format);
 
         public int Length { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => _len; }
 
@@ -75,7 +83,7 @@ namespace Netick
                     throw new IndexOutOfRangeException($"NetworkArray index {index} outside [0,{_len}).");
                 if (_base == null)
                     return default;
-                return *(T*)(_base + index * _ew);
+                return ElementCodec.Read<T>(_base + index * _ew, _q, _format);
             }
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             set
@@ -86,7 +94,7 @@ namespace Netick
                     return;
                 if (_readOnly)
                     throw new InvalidOperationException("This view is read-only.");
-                *(T*)(_base + index * _ew) = value;
+                ElementCodec.Write(_base + index * _ew, value, _q, _format, keepHysteresis: true);
             }
         }
 

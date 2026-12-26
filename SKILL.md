@@ -125,7 +125,7 @@ public class PlayerState : NetworkBehaviour
 Rules for `[Networked]`:
 - **Supported types:** primitives, enums, unmanaged structs of plain values, `NetworkBool` (4-byte bool), `Angle` (degrees in `[0, 360)`), `NetworkString8`/`16`/`32`/`64`/`128`/`256`, `NetworkTimer`, `NetworkObjectRef`, `NetworkBehaviourRef<T>`.
 - **Behaviour-only convenience types:** `string` (`[Networked(capacity: 8|16|32|64|128|256)]`, default 32), direct `NetworkObject` / `NetworkBehaviour` properties (getter returns `null` if unset, destroyed, or out of interest; assigning an unspawned or foreign-sandbox object throws), and network collections.
-- **Precision (`[Networked(precision: ...)]`):** Quantizes `float`, `Vector2`, `Vector3`, `Quaternion`, `Color`, and `Angle`. Default is `0.001`; pass `0` for exact floats. Works on **both** `NetworkBehaviour` properties and **struct auto-properties** (`{ get; set; }`). Always pass `capacity:` by name (first positional arg is `precision`).
+- **Precision (`[Networked(precision: ...)]`):** Quantizes `float`, `Vector2`, `Vector3`, `Quaternion`, `Color`, and `Angle` (plus `Vector4` in collections). Default is `0.001`; pass `0` for exact floats. Works on `NetworkBehaviour` properties, **network collections** (`NetworkArray<Vector3>`, `NetworkDictionary<int, Quaternion>`, etc. — elements and keys quantize automatically at the property's `precision`), and **struct auto-properties** (`{ get; set; }`). Always pass `capacity:` by name (first positional arg is `precision`).
 - **Arrays inside structs (`Span<T>`):**
   ```csharp
   public struct Loadout
@@ -141,10 +141,10 @@ Rules for `[Networked]`:
   ```
 - **Collections (get-only properties on `NetworkBehaviour`):** `NetworkArray<T>`, `NetworkUnorderedList<T>` (O(1) swap-remove), `NetworkDictionary<TKey,TValue>`, `NetworkHashSet<T>`, `NetworkLinkedList<T>`, `NetworkQueue<T>`, `NetworkStack<T>`.
   - Use `.Set(index, value)` on views read from a property (C# disallows `MyArray[0] = 5` on a property return value unless copied to a local first).
-  - Keys/elements are compared byte-for-byte; structs with compiler padding cannot be keys.
+  - Keys/elements are compared byte-for-byte (after quantization for float-based types); structs with compiler padding cannot be keys.
   - Collections cannot live inside structs or RPC parameters.
-- **Quantizing float-based types in collections & structs (wrapper struct pattern):**
-  `NetworkArray<float>`, `NetworkArray<Vector3>`, `NetworkUnorderedList<Quaternion>`, `NetworkDictionary<int, Vector3>`, struct `Span<Vector3>`, and plain struct fields store **raw IEEE-754 floats** — they are **not** quantized, so tiny changes flip many bits and delta-compress poorly. For any float-based type (`float`, `Vector2`, `Vector3`, `Quaternion`, `Color`, `Angle`) inside a collection or `Span<T>`, wrap it in a struct with a `[Networked(precision: ...)]` auto-property (`{ get; set; }`) so it stores quantized integers and compresses well:
+- **Quantizing float-based types inside structs & `Span<T>`:**
+  Plain fields inside a struct and elements of a struct `[Networked(capacity: ...)] Span<T>` store **raw IEEE-754 floats** — they are **not** quantized, so tiny changes flip many bits and delta-compress poorly. Inside a struct, put `[Networked(precision: ...)]` on each float-based auto-property (`{ get; set; }`). For a struct `Span<T>` of floats/vectors/quaternions (e.g. `Span<Vector3>`), wrap the element in a struct with a `[Networked(precision: ...)]` auto-property:
   ```csharp
   public struct QuantizedVector3
   {
@@ -153,10 +153,11 @@ Rules for `[Networked]`:
       public static implicit operator QuantizedVector3(Vector3 v) => new() { Value = v };
   }
 
-  // Prefer this over NetworkArray<Vector3>:
-  [Networked(capacity: 32)] public NetworkArray<QuantizedVector3> Positions { get; }
+  public struct PathChunk
+  {
+      [Networked(capacity: 8)] public Span<QuantizedVector3> Points => default;
+  }
   ```
-  *(Inside multi-field structs, put `[Networked(precision: ...)]` directly on each float-based auto-property `{ get; set; }` rather than leaving it as a raw field.)*
 - **Relevancy:**
   - `Relevancy.Everyone` (default)
   - `Relevancy.InputOwner` - sent only to input owner (and everyone when `PredictionMode == Everyone`).

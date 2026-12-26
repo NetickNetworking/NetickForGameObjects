@@ -5,12 +5,13 @@ namespace Netick.Unity
     /// <summary>Marks an auto-property on a <see cref="NetworkBehaviour"/> as networked
     /// state. Must be an auto-property (`{ get; set; }`) of a blittable value type.
     ///
-    /// <para><paramref name="precision"/> quantizes float-based types (float, Vector2/3,
-    /// Quaternion, Color): the value is stored as an int = round(value / precision), which
+    /// <para><paramref name="precision"/> quantizes float-based types (float, Vector2/3/4,
+    /// Quaternion, Color, Angle): the value is stored as an int = round(value / precision), which
     /// delta/varint-compresses far better on the wire than a raw float. Default 0.001
     /// (~1mm for positions). Pass 0 (or negative) to store the float raw (no quantization).
-    /// Ignored for integer types (always raw). A quantized Quaternion is stored as a rotation: it
-    /// reads back with unit length, as the value written or its negation (the same rotation).</para>
+    /// Ignored for integer types (always raw). Applies to collection elements and keys as well. A
+    /// quantized Quaternion is stored as a rotation: it reads back with unit length, as the value
+    /// written or its negation (the same rotation).</para>
     ///
     /// <para><paramref name="relevancy"/> picks the peers the property replicates to; see <see cref="Netick.Unity.Relevancy"/>.
     /// A peer it does not replicate to keeps the last value it received, the default if none.</para>

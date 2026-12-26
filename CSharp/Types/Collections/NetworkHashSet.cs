@@ -16,46 +16,54 @@ namespace Netick
 
         private const int Header = 1;   // [0]=Count
 
-        private readonly int* _base;
-        private readonly int  _cap;
-        private readonly int  _ew;     // entry size in words: link, item
-
-        private readonly bool _readOnly;
+        private readonly int*            _base;
+        private readonly int             _cap;
+        private readonly int             _ew;     // entry size in words: link, item
+        private readonly int             _q;
+        private readonly bool            _readOnly;
+        private readonly QuantizedFormat _format;
 
         /// <summary>Bytes a NetworkHashSet of `capacity` T occupies.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static int BytesFor(int capacity) => NetworkState.Bytes(Header + (long)capacity * (2 + (sizeof(T) + 3) / 4));
 
-        internal NetworkHashSet(int* baseWord, int capacity, bool readOnly = false)
+        internal NetworkHashSet(int* baseWord, int capacity, bool readOnly = false, int q = 0, QuantizedFormat format = QuantizedFormat.None)
         {
             _readOnly = readOnly;
             _base     = baseWord;
             _cap      = capacity;
             _ew       = 1 + (sizeof(T) + 3) / 4;
+            _format   = format;
+            _q        = format == QuantizedFormat.None ? 0 : q;
         }
 
         /// <summary>A read-only view over words that are not an entity's live state: the previous value
         /// in a change callback, a recorded frame. Valid only while that memory is.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static NetworkHashSet<T> ReadOnly(int* words, int capacity) => new NetworkHashSet<T>(words, capacity, readOnly: true);
+        public static NetworkHashSet<T> ReadOnly(int* words, int capacity, int inversePrecision = 0, QuantizedFormat format = QuantizedFormat.None)
+        {
+            format = ElementCodec.Validate<T>(inversePrecision, format);
+            return new NetworkHashSet<T>(words, capacity, readOnly: true, inversePrecision, format);
+        }
 
         /// <summary>A view over words the caller holds and sized with <see cref="BytesFor"/>, such as its own slice of an
         /// entity's state. Null words read as empty, like a view bound before its entity has state.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static NetworkHashSet<T> Over(int* words, int capacity, bool readOnly = false)
+        public static NetworkHashSet<T> Over(int* words, int capacity, bool readOnly = false, int inversePrecision = 0, QuantizedFormat format = QuantizedFormat.None)
         {
             Element<T>.Check();
             if (capacity <= 0)
                 throw new ArgumentOutOfRangeException(nameof(capacity));
             Bits<T>.Check();
-            return new NetworkHashSet<T>(words, capacity, readOnly);
+            format = ElementCodec.Validate<T>(inversePrecision, format);
+            return new NetworkHashSet<T>(words, capacity, readOnly, inversePrecision, format);
         }
 
         /// <summary>Bind a view over the set stored at the 4-byte-aligned `byteOffset` in state. Throws
         /// for an item type with padding, whose values cannot be compared by their bytes.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static NetworkHashSet<T> Bind(NetickWorld world, NetickEntityId entity, int byteOffset, int capacity, bool readOnly = false)
-            => Over(NetworkState.Bind(world, entity, byteOffset, BytesFor(capacity), ref readOnly), capacity, readOnly);
+        public static NetworkHashSet<T> Bind(NetickWorld world, NetickEntityId entity, int byteOffset, int capacity, bool readOnly = false, int inversePrecision = 0, QuantizedFormat format = QuantizedFormat.None)
+            => Over(NetworkState.Bind(world, entity, byteOffset, BytesFor(capacity), ref readOnly), capacity, readOnly, inversePrecision, format);
 
         public int  Capacity { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => _cap; }
         public int  Count    { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => _base == null ? 0 : Math.Clamp(_base[0], 0, _cap); }   // a replicated word: kept in range
@@ -104,16 +112,26 @@ namespace Netick
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public bool Contains(T item) => Find(&item) >= 0;
+        private T ReadItem(int index) => ElementCodec.Read<T>((int*)ItemOf(index), _q, _format);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public bool Contains(T item)
+        {
+            T encoded = ElementCodec.Encode(item, _q, _format);
+            return Find(&encoded) >= 0;
+        }
 
         /// <summary>Add `item`; false if it is present. Throws if it is new and the set is full.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool Add(T item)
         {
             NetworkState.Writable(_readOnly);
-            if (_base == null || Find(&item) >= 0)
+            if (_base == null)
                 return false;
-            if (!Insert(&item))
+            T encoded = ElementCodec.Encode(item, _q, _format);
+            if (Find(&encoded) >= 0)
+                return false;
+            if (!Insert(&encoded))
                 NetworkState.Full("NetworkHashSet");
             return true;
         }
@@ -123,7 +141,10 @@ namespace Netick
         public bool TryAdd(T item)
         {
             NetworkState.Writable(_readOnly);
-            return _base != null && Find(&item) < 0 && Insert(&item);
+            if (_base == null)
+                return false;
+            T encoded = ElementCodec.Encode(item, _q, _format);
+            return Find(&encoded) < 0 && Insert(&encoded);
         }
 
         private bool Insert(T* item)
@@ -144,7 +165,8 @@ namespace Netick
         public bool Remove(T item)
         {
             NetworkState.Writable(_readOnly);
-            int e = Find(&item);
+            T   encoded = ElementCodec.Encode(item, _q, _format);
+            int e       = Find(&encoded);
             if (e < 0)
                 return false;
             RemoveEntry(e);
@@ -179,7 +201,10 @@ namespace Netick
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private bool SameAs(NetworkHashSet<T> other) => _base == other._base;
+        private bool SameCodec(NetworkHashSet<T> other) => _format == other._format && _q == other._q;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private bool SameAs(NetworkHashSet<T> other) => _base == other._base && SameCodec(other);
 
         /// <summary>Add every item of `other`. Throws if they do not all fit.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -188,7 +213,7 @@ namespace Netick
             if (SameAs(other))
                 return;
             for (int i = 0, n = other.Count; i < n; i++)
-                Add(*other.ItemOf(i));
+                Add(other.ReadItem(i));
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -209,7 +234,7 @@ namespace Netick
             }
 
             for (int i = 0, n = other.Count; i < n; i++)
-                Remove(*other.ItemOf(i));
+                Remove(other.ReadItem(i));
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -226,9 +251,10 @@ namespace Netick
             NetworkState.Writable(_readOnly);
             if (SameAs(other))
                 return;
+            bool sameCodec = SameCodec(other);
             // From the end: a removal moves the last entry, already examined, into the gap.
             for (int i = Count - 1; i >= 0; i--)
-                if (other.Find(ItemOf(i)) < 0)
+                if (sameCodec ? other.Find(ItemOf(i)) < 0 : !other.Contains(ReadItem(i)))
                     RemoveEntry(i);
         }
 
@@ -251,16 +277,20 @@ namespace Netick
             }
 
             for (int i = 0, n = other.Count; i < n; i++)
-                if (!Remove(*other.ItemOf(i)))
-                    Add(*other.ItemOf(i));
+            {
+                T item = other.ReadItem(i);
+                if (!Remove(item))
+                    Add(item);
+            }
         }
 
         /// <summary>True when the two share an item.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool Overlaps(NetworkHashSet<T> other)
         {
+            bool sameCodec = SameCodec(other);
             for (int i = 0, n = other.Count; i < n; i++)
-                if (Find(other.ItemOf(i)) >= 0)
+                if (sameCodec ? Find(other.ItemOf(i)) >= 0 : Contains(other.ReadItem(i)))
                     return true;
             return false;
         }
@@ -278,8 +308,9 @@ namespace Netick
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool IsSubsetOf(NetworkHashSet<T> other)
         {
+            bool sameCodec = SameCodec(other);
             for (int i = 0, n = Count; i < n; i++)
-                if (other.Find(ItemOf(i)) < 0)
+                if (sameCodec ? other.Find(ItemOf(i)) < 0 : !other.Contains(ReadItem(i)))
                     return false;
             return true;
         }
@@ -289,12 +320,24 @@ namespace Netick
         public bool SetEquals(NetworkHashSet<T> other) => Count == other.Count && IsSubsetOf(other);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static bool Holds(ReadOnlySpan<T> span, T* item)
+        private bool Holds(ReadOnlySpan<T> span, T* item)
         {
-            fixed (T* p = span)
-                for (int i = 0; i < span.Length; i++)
-                    if (Bits<T>.Equal(p + i, item))
-                        return true;
+            if (_format == QuantizedFormat.None)
+            {
+                fixed (T* p = span)
+                    for (int i = 0; i < span.Length; i++)
+                        if (Bits<T>.Equal(p + i, item))
+                            return true;
+                return false;
+            }
+
+            for (int i = 0; i < span.Length; i++)
+            {
+                T encoded = ElementCodec.Encode(span[i], _q, _format);
+                if (Bits<T>.Equal(&encoded, item))
+                    return true;
+            }
+
             return false;
         }
 
@@ -306,7 +349,7 @@ namespace Netick
             if (to.Length < count)
                 throw new ArgumentException("The destination is too short.", nameof(to));
             for (int i = 0; i < count; i++)
-                to[i] = *ItemOf(i);
+                to[i] = ReadItem(i);
             return count;
         }
 
@@ -328,7 +371,7 @@ namespace Netick
                 _count = s.Count;
                 _i     = -1;
             }
-            public T           Current { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => *_s.ItemOf(_i); }
+            public T           Current { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => _s.ReadItem(_i); }
             object IEnumerator.Current => Current;
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             public bool MoveNext() => ++_i < _count;

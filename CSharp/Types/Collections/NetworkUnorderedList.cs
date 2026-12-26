@@ -13,44 +13,52 @@ namespace Netick
     {
         private const int Header = 1;   // [0]=Count
 
-        private readonly int* _base;
-        private readonly int  _cap;
-        private readonly int  _ew;
-
-        private readonly bool _readOnly;
+        private readonly int*            _base;
+        private readonly int             _cap;
+        private readonly int             _ew;
+        private readonly int             _q;
+        private readonly bool            _readOnly;
+        private readonly QuantizedFormat _format;
 
         /// <summary>Bytes a NetworkUnorderedList of `capacity` T occupies.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static int BytesFor(int capacity) => NetworkState.Bytes(Header + (long)capacity * ((sizeof(T) + 3) / 4));
 
-        internal NetworkUnorderedList(int* baseWord, int capacity, bool readOnly = false)
+        internal NetworkUnorderedList(int* baseWord, int capacity, bool readOnly = false, int q = 0, QuantizedFormat format = QuantizedFormat.None)
         {
             _readOnly = readOnly;
             _base     = baseWord;
             _cap      = capacity;
             _ew       = (sizeof(T) + 3) / 4;
+            _format   = format;
+            _q        = format == QuantizedFormat.None ? 0 : q;
         }
 
         /// <summary>A read-only view over words that are not an entity's live state: the previous value
         /// in a change callback, a recorded frame. Valid only while that memory is.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static NetworkUnorderedList<T> ReadOnly(int* words, int capacity) => new NetworkUnorderedList<T>(words, capacity, readOnly: true);
+        public static NetworkUnorderedList<T> ReadOnly(int* words, int capacity, int inversePrecision = 0, QuantizedFormat format = QuantizedFormat.None)
+        {
+            format = ElementCodec.Validate<T>(inversePrecision, format);
+            return new NetworkUnorderedList<T>(words, capacity, readOnly: true, inversePrecision, format);
+        }
 
         /// <summary>A view over words the caller holds and sized with <see cref="BytesFor"/>, such as its own slice of an
         /// entity's state. Null words read as empty, like a view bound before its entity has state.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static NetworkUnorderedList<T> Over(int* words, int capacity, bool readOnly = false)
+        public static NetworkUnorderedList<T> Over(int* words, int capacity, bool readOnly = false, int inversePrecision = 0, QuantizedFormat format = QuantizedFormat.None)
         {
             Element<T>.Check();
             if (capacity <= 0)
                 throw new ArgumentOutOfRangeException(nameof(capacity));
-            return new NetworkUnorderedList<T>(words, capacity, readOnly);
+            format = ElementCodec.Validate<T>(inversePrecision, format);
+            return new NetworkUnorderedList<T>(words, capacity, readOnly, inversePrecision, format);
         }
 
         /// <summary>Bind a view over the list stored at the 4-byte-aligned `byteOffset` in state.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static NetworkUnorderedList<T> Bind(NetickWorld world, NetickEntityId entity, int byteOffset, int capacity, bool readOnly = false)
-            => Over(NetworkState.Bind(world, entity, byteOffset, BytesFor(capacity), ref readOnly), capacity, readOnly);
+        public static NetworkUnorderedList<T> Bind(NetickWorld world, NetickEntityId entity, int byteOffset, int capacity, bool readOnly = false, int inversePrecision = 0, QuantizedFormat format = QuantizedFormat.None)
+            => Over(NetworkState.Bind(world, entity, byteOffset, BytesFor(capacity), ref readOnly), capacity, readOnly, inversePrecision, format);
 
         public int  Capacity { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => _cap; }
         public int  Count    { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => _base == null ? 0 : Math.Clamp(_base[0], 0, _cap); }   // a replicated word: kept in range
@@ -58,7 +66,9 @@ namespace Netick
         public bool IsFull   { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Count >= _cap; }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private T* Element(int index) => (T*)(_base + Header + index * _ew);
+        private int* ElementWords(int index) => _base + Header + index * _ew;
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private T*   Element(int index)      => (T*)ElementWords(index);
 
         public T this[int index]
         {
@@ -67,7 +77,7 @@ namespace Netick
             {
                 if ((uint)index >= (uint)Count)
                     throw new IndexOutOfRangeException($"NetworkUnorderedList index {index} outside [0,{Count}).");
-                return *Element(index);
+                return ElementCodec.Read<T>(ElementWords(index), _q, _format);
             }
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             set
@@ -75,7 +85,7 @@ namespace Netick
                 NetworkState.Writable(_readOnly);
                 if ((uint)index >= (uint)Count)
                     throw new IndexOutOfRangeException($"NetworkUnorderedList index {index} outside [0,{Count}).");
-                *Element(index) = value;
+                ElementCodec.Write(ElementWords(index), value, _q, _format, keepHysteresis: true);
             }
         }
 
@@ -104,8 +114,8 @@ namespace Netick
             int count = Count;
             if (_base == null || count >= _cap)
                 return false;
-            *Element(count) = item;
-            _base[0]        = count + 1;
+            ElementCodec.Write(ElementWords(count), item, _q, _format, keepHysteresis: false);
+            _base[0] = count + 1;
             return true;
         }
 
@@ -139,8 +149,9 @@ namespace Netick
         public int IndexOf(T item)
         {
             Bits<T>.Check();
+            T encoded = ElementCodec.Encode(item, _q, _format);
             for (int i = 0, n = Count; i < n; i++)
-                if (Bits<T>.Equal(Element(i), &item))
+                if (ElementCodec.Equal(ElementWords(i), &encoded, item, _q, _format))
                     return i;
             return -1;
         }
@@ -164,7 +175,7 @@ namespace Netick
             if (to.Length < count)
                 throw new ArgumentException("The destination is too short.", nameof(to));
             for (int i = 0; i < count; i++)
-                to[i] = *Element(i);
+                to[i] = ElementCodec.Read<T>(ElementWords(i), _q, _format);
             return count;
         }
 
@@ -185,7 +196,7 @@ namespace Netick
                 _count = l.Count;
                 _i     = -1;
             }
-            public T           Current { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => *_l.Element(_i); }
+            public T           Current { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => ElementCodec.Read<T>(_l.ElementWords(_i), _l._q, _l._format); }
             object IEnumerator.Current => Current;
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             public bool MoveNext() => ++_i < _count;

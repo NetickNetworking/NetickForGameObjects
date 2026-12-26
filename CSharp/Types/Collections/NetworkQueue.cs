@@ -12,39 +12,47 @@ namespace Netick
     {
         private const int Header = 3;   // [0]=Count, [1]=Head, [2]=Tail
 
-        private readonly int* _base;
-        private readonly int  _cap;
-        private readonly int  _ew;
-
-        private readonly bool _readOnly;
+        private readonly int*            _base;
+        private readonly int             _cap;
+        private readonly int             _ew;
+        private readonly int             _q;
+        private readonly bool            _readOnly;
+        private readonly QuantizedFormat _format;
 
         /// <summary>Bytes a NetworkQueue of `capacity` T occupies.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static int BytesFor(int capacity)
             => capacity < 0 ? throw new ArgumentOutOfRangeException(nameof(capacity)) : NetworkState.Bytes(Header + (long)capacity * ((sizeof(T) + 3) / 4));
 
-        internal NetworkQueue(int* baseWord, int capacity, bool readOnly = false)
+        internal NetworkQueue(int* baseWord, int capacity, bool readOnly = false, int q = 0, QuantizedFormat format = QuantizedFormat.None)
         {
             _readOnly = readOnly;
             _base     = baseWord;
             _cap      = capacity;
             _ew       = (sizeof(T) + 3) / 4;
+            _format   = format;
+            _q        = format == QuantizedFormat.None ? 0 : q;
         }
 
         /// <summary>A read-only view over words that are not an entity's live state: the previous value
         /// in a change callback, a recorded frame. Valid only while that memory is.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static NetworkQueue<T> ReadOnly(int* words, int capacity) => new NetworkQueue<T>(words, capacity, readOnly: true);
+        public static NetworkQueue<T> ReadOnly(int* words, int capacity, int inversePrecision = 0, QuantizedFormat format = QuantizedFormat.None)
+        {
+            format = ElementCodec.Validate<T>(inversePrecision, format);
+            return new NetworkQueue<T>(words, capacity, readOnly: true, inversePrecision, format);
+        }
 
         /// <summary>A view over words the caller holds and sized with <see cref="BytesFor"/>, such as its own slice of an
         /// entity's state. Null words read as empty, like a view bound before its entity has state.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static NetworkQueue<T> Over(int* words, int capacity, bool readOnly = false)
+        public static NetworkQueue<T> Over(int* words, int capacity, bool readOnly = false, int inversePrecision = 0, QuantizedFormat format = QuantizedFormat.None)
         {
             Element<T>.Check();
             if (capacity <= 0)
                 throw new ArgumentOutOfRangeException(nameof(capacity));
-            return new NetworkQueue<T>(words, capacity, readOnly);
+            format = ElementCodec.Validate<T>(inversePrecision, format);
+            return new NetworkQueue<T>(words, capacity, readOnly, inversePrecision, format);
         }
 
         /// <summary>Bind a view over the queue stored at the 4-byte-aligned `byteOffset` in state. Writing is
@@ -52,8 +60,8 @@ namespace Netick
         /// DetectLocalWrites once after proxy writes join. Views stay valid through destruction
         /// callbacks, where writes are never synced, and expire at batch end/pop.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static NetworkQueue<T> Bind(NetickWorld world, NetickEntityId entity, int byteOffset, int capacity, bool readOnly = false)
-            => Over(NetworkState.Bind(world, entity, byteOffset, BytesFor(capacity), ref readOnly), capacity, readOnly);
+        public static NetworkQueue<T> Bind(NetickWorld world, NetickEntityId entity, int byteOffset, int capacity, bool readOnly = false, int inversePrecision = 0, QuantizedFormat format = QuantizedFormat.None)
+            => Over(NetworkState.Bind(world, entity, byteOffset, BytesFor(capacity), ref readOnly), capacity, readOnly, inversePrecision, format);
 
         public int  Capacity { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => _cap; }
         public int  Count    { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => _base == null ? 0 : Math.Clamp(_base[0], 0, _cap); }
@@ -65,7 +73,7 @@ namespace Netick
         private int Tail { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => (int)((uint)_base[2] % (uint)_cap); }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private T* Element(int ring) => (T*)(_base + Header + ring * _ew);
+        private int* ElementWords(int ring) => _base + Header + ring * _ew;
         /// <summary>Add to the tail. Throws if full.</summary>
         public void Enqueue(T item)
         {
@@ -77,9 +85,9 @@ namespace Netick
             if (count >= _cap)
                 throw new InvalidOperationException("NetworkQueue is full.");
             int tail = Tail;
-            *Element(tail) = item;
-            _base[2]       = (tail + 1) % _cap;
-            _base[0]       = count + 1;
+            ElementCodec.Write(ElementWords(tail), item, _q, _format, keepHysteresis: false);
+            _base[2] = (tail + 1) % _cap;
+            _base[0] = count + 1;
         }
 
         /// <summary>Remove from the head. Throws if empty.</summary>
@@ -90,7 +98,7 @@ namespace Netick
             if (_base == null || _base[0] <= 0)
                 throw new InvalidOperationException("NetworkQueue is empty.");
             int head = Head;
-            T   v    = *Element(head);
+            T   v    = ElementCodec.Read<T>(ElementWords(head), _q, _format);
             _base[1] = (head + 1) % _cap;
             _base[0] = Count - 1;
             return v;
@@ -120,7 +128,7 @@ namespace Netick
         public bool TryPeek(out T item)
         {
             bool any = !IsEmpty;
-            item = any ? *Element(Head) : default;
+            item = any ? ElementCodec.Read<T>(ElementWords(Head), _q, _format) : default;
             return any;
         }
 
@@ -130,7 +138,7 @@ namespace Netick
         {
             if (_base == null || _base[0] <= 0)
                 throw new InvalidOperationException("NetworkQueue is empty.");
-            return *Element(Head);
+            return ElementCodec.Read<T>(ElementWords(Head), _q, _format);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -162,7 +170,7 @@ namespace Netick
                 _count = q.Count;
                 _i     = -1;
             }
-            public T           Current { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => *_q.Element((_q.Head + _i) % _q._cap); }
+            public T           Current { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => ElementCodec.Read<T>(_q.ElementWords((_q.Head + _i) % _q._cap), _q._q, _q._format); }
             object IEnumerator.Current => Current;
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             public bool MoveNext() => ++_i < _count;

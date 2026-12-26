@@ -19,12 +19,14 @@ namespace Netick
 
         private const int Header = 1;   // [0]=Count
 
-        private readonly int* _base;
-        private readonly int  _cap;
-        private readonly int  _kw;
-        private readonly int  _ew;     // entry size in words: link, key, value
-
-        private readonly bool _readOnly;
+        private readonly int*            _base;
+        private readonly int             _cap;
+        private readonly int             _kw;
+        private readonly int             _ew;     // entry size in words: link, key, value
+        private readonly int             _q;
+        private readonly bool            _readOnly;
+        private readonly QuantizedFormat _keyFormat;
+        private readonly QuantizedFormat _valueFormat;
 
         private static int EntryWords { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => 1 + (sizeof(TKey) + 3) / 4 + (sizeof(TValue) + 3) / 4; }
 
@@ -32,38 +34,48 @@ namespace Netick
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static int BytesFor(int capacity) => NetworkState.Bytes(Header + (long)capacity * (1 + EntryWords));
 
-        internal NetworkDictionary(int* baseWord, int capacity, bool readOnly = false)
+        internal NetworkDictionary(int* baseWord, int capacity, bool readOnly = false, int q = 0, QuantizedFormat keyFormat = QuantizedFormat.None, QuantizedFormat valueFormat = QuantizedFormat.None)
         {
-            _readOnly = readOnly;
-            _base     = baseWord;
-            _cap      = capacity;
-            _kw       = (sizeof(TKey) + 3) / 4;
-            _ew       = EntryWords;
+            _readOnly    = readOnly;
+            _base        = baseWord;
+            _cap         = capacity;
+            _kw          = (sizeof(TKey) + 3) / 4;
+            _ew          = EntryWords;
+            _keyFormat   = keyFormat;
+            _valueFormat = valueFormat;
+            _q           = keyFormat == QuantizedFormat.None && valueFormat == QuantizedFormat.None ? 0 : q;
         }
 
         /// <summary>A read-only view over words that are not an entity's live state: the previous value
         /// in a change callback, a recorded frame. Valid only while that memory is.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static NetworkDictionary<TKey, TValue> ReadOnly(int* words, int capacity) => new NetworkDictionary<TKey, TValue>(words, capacity, readOnly: true);
+        public static NetworkDictionary<TKey, TValue> ReadOnly(int* words, int capacity, int inversePrecision = 0, QuantizedFormat keyFormat = QuantizedFormat.None, QuantizedFormat valueFormat = QuantizedFormat.None)
+        {
+            keyFormat   = ElementCodec.Validate<TKey>(inversePrecision, keyFormat);
+            valueFormat = ElementCodec.Validate<TValue>(inversePrecision, valueFormat);
+            return new NetworkDictionary<TKey, TValue>(words, capacity, readOnly: true, inversePrecision, keyFormat, valueFormat);
+        }
 
         /// <summary>A view over words the caller holds and sized with <see cref="BytesFor"/>, such as its own slice of an
         /// entity's state. Null words read as empty, like a view bound before its entity has state.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static NetworkDictionary<TKey, TValue> Over(int* words, int capacity, bool readOnly = false)
+        public static NetworkDictionary<TKey, TValue> Over(int* words, int capacity, bool readOnly = false, int inversePrecision = 0, QuantizedFormat keyFormat = QuantizedFormat.None, QuantizedFormat valueFormat = QuantizedFormat.None)
         {
             Element<TKey>.Check();
             Element<TValue>.Check();
             if (capacity <= 0)
                 throw new ArgumentOutOfRangeException(nameof(capacity));
             Bits<TKey>.Check();
-            return new NetworkDictionary<TKey, TValue>(words, capacity, readOnly);
+            keyFormat   = ElementCodec.Validate<TKey>(inversePrecision, keyFormat);
+            valueFormat = ElementCodec.Validate<TValue>(inversePrecision, valueFormat);
+            return new NetworkDictionary<TKey, TValue>(words, capacity, readOnly, inversePrecision, keyFormat, valueFormat);
         }
 
         /// <summary>Bind a view over the dictionary stored at the 4-byte-aligned `byteOffset` in state.
         /// Throws for a key type with padding, whose values cannot be compared by their bytes.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static NetworkDictionary<TKey, TValue> Bind(NetickWorld world, NetickEntityId entity, int byteOffset, int capacity, bool readOnly = false)
-            => Over(NetworkState.Bind(world, entity, byteOffset, BytesFor(capacity), ref readOnly), capacity, readOnly);
+        public static NetworkDictionary<TKey, TValue> Bind(NetickWorld world, NetickEntityId entity, int byteOffset, int capacity, bool readOnly = false, int inversePrecision = 0, QuantizedFormat keyFormat = QuantizedFormat.None, QuantizedFormat valueFormat = QuantizedFormat.None)
+            => Over(NetworkState.Bind(world, entity, byteOffset, BytesFor(capacity), ref readOnly), capacity, readOnly, inversePrecision, keyFormat, valueFormat);
 
         public int  Capacity { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => _cap; }
         public int  Count    { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => _base == null ? 0 : Math.Clamp(_base[0], 0, _cap); }   // a replicated word: kept in range
@@ -71,13 +83,20 @@ namespace Netick
         public bool IsFull   { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Count >= _cap; }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private int*    Bucket(TKey* key)  => _base + Header + (int)(Bits<TKey>.Hash(key) % (uint)_cap);
+        private int*   Bucket(TKey* key)     => _base + Header + (int)(Bits<TKey>.Hash(key) % (uint)_cap);
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private int*    Entry(int index)   => _base + Header + _cap + index * _ew; // word 0 is its link
+        private int*   Entry(int index)      => _base + Header + _cap + index * _ew; // word 0 is its link
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private TKey*   KeyOf(int index)   => (TKey*)(Entry(index) + 1);
+        private TKey*  KeyOf(int index)      => (TKey*)(Entry(index) + 1);
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private TValue* ValueOf(int index) => (TValue*)(Entry(index) + 1 + _kw);
+        private int*   ValueWords(int index) => Entry(index) + 1 + _kw;
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private TKey   ReadKey(int index)    => ElementCodec.Read<TKey>((int*)KeyOf(index), _q, _keyFormat);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private TValue ReadValue(int index)  => ElementCodec.Read<TValue>(ValueWords(index), _q, _valueFormat);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private void   WriteValue(int index, TValue value, bool keepHysteresis)
+            => ElementCodec.Write(ValueWords(index), value, _q, _valueFormat, keepHysteresis);
 
         // The entry holding the key, or -1. Links are replicated words: one that leaves the live
         // entries ends the chain, and a chain is never followed for more steps than there are entries.
@@ -132,10 +151,11 @@ namespace Netick
                 NetworkState.Writable(_readOnly);
                 if (_base == null)
                     return;
-                int e = Find(&key);
+                TKey encoded = ElementCodec.Encode(key, _q, _keyFormat);
+                int  e       = Find(&encoded);
                 if (e >= 0)
-                    *ValueOf(e) = value;
-                else if (!Insert(&key, value))
+                    WriteValue(e, value, keepHysteresis: true);
+                else if (!Insert(&encoded, value))
                     NetworkState.Full("NetworkDictionary");
             }
         }
@@ -152,21 +172,27 @@ namespace Netick
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool TryGetValue(TKey key, out TValue value)
         {
-            int e = Find(&key);
-            value = e >= 0 ? *ValueOf(e) : default;
+            TKey encoded = ElementCodec.Encode(key, _q, _keyFormat);
+            int  e       = Find(&encoded);
+            value = e >= 0 ? ReadValue(e) : default;
             return e >= 0;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public bool ContainsKey(TKey key) => Find(&key) >= 0;
+        public bool ContainsKey(TKey key)
+        {
+            TKey encoded = ElementCodec.Encode(key, _q, _keyFormat);
+            return Find(&encoded) >= 0;
+        }
 
         /// <summary>True when some value's bytes equal `value`'s. Walks every entry.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool ContainsValue(TValue value)
         {
             Bits<TValue>.Check();
+            TValue encoded = ElementCodec.Encode(value, _q, _valueFormat);
             for (int i = 0, n = Count; i < n; i++)
-                if (Bits<TValue>.Equal(ValueOf(i), &value))
+                if (ElementCodec.Equal(ValueWords(i), &encoded, value, _q, _valueFormat))
                     return true;
             return false;
         }
@@ -178,9 +204,10 @@ namespace Netick
             NetworkState.Writable(_readOnly);
             if (_base == null)
                 return;
-            if (Find(&key) >= 0)
+            TKey encoded = ElementCodec.Encode(key, _q, _keyFormat);
+            if (Find(&encoded) >= 0)
                 throw new ArgumentException("The key is already present.", nameof(key));
-            if (!Insert(&key, value))
+            if (!Insert(&encoded, value))
                 NetworkState.Full("NetworkDictionary");
         }
 
@@ -189,7 +216,10 @@ namespace Netick
         public bool TryAdd(TKey key, TValue value)
         {
             NetworkState.Writable(_readOnly);
-            return _base != null && Find(&key) < 0 && Insert(&key, value);
+            if (_base == null)
+                return false;
+            TKey encoded = ElementCodec.Encode(key, _q, _keyFormat);
+            return Find(&encoded) < 0 && Insert(&encoded, value);
         }
 
         private bool Insert(TKey* key, TValue value)
@@ -198,11 +228,11 @@ namespace Netick
             if (count >= _cap)
                 return false;
             int* bucket = Bucket(key);
-            *Entry(count)   = *bucket;
-            *KeyOf(count)   = *key;
-            *ValueOf(count) = value;
-            *bucket         = count + 1;
-            _base[0]        = count + 1;
+            *Entry(count) = *bucket;
+            *KeyOf(count) = *key;
+            WriteValue(count, value, keepHysteresis: false);
+            *bucket  = count + 1;
+            _base[0] = count + 1;
             return true;
         }
 
@@ -214,14 +244,15 @@ namespace Netick
         public bool Remove(TKey key, out TValue value)
         {
             NetworkState.Writable(_readOnly);
-            int e = Find(&key);
+            TKey encoded = ElementCodec.Encode(key, _q, _keyFormat);
+            int  e       = Find(&encoded);
             if (e < 0)
             {
                 value = default;
                 return false;
             }
 
-            value = *ValueOf(e);
+            value = ReadValue(e);
             int count = Count, last = count - 1;
             int* link = LinkTo(e, count);
             if (link != null)
@@ -266,7 +297,7 @@ namespace Netick
                 _count = d.Count;
                 _i     = -1;
             }
-            public KeyValuePair<TKey, TValue> Current { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => new KeyValuePair<TKey, TValue>(*_d.KeyOf(_i), *_d.ValueOf(_i)); }
+            public KeyValuePair<TKey, TValue> Current { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => new KeyValuePair<TKey, TValue>(_d.ReadKey(_i), _d.ReadValue(_i)); }
             object IEnumerator.               Current => Current;
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             public bool MoveNext() => ++_i < _count;

@@ -45,44 +45,52 @@ namespace Netick
         private const int Header = 5;   // [0]=Count, [1]=First+1, [2]=Last+1, [3]=free slot+1, [4]=slots ever used
         private const int Freed  = -1;  // in a slot's previous word: the slot is on the free chain
 
-        private readonly int* _base;
-        private readonly int  _cap;
-        private readonly int  _sw;     // slot size in words: next, previous, value
-
-        private readonly bool _readOnly;
+        private readonly int*            _base;
+        private readonly int             _cap;
+        private readonly int             _sw;     // slot size in words: next, previous, value
+        private readonly int             _q;
+        private readonly bool            _readOnly;
+        private readonly QuantizedFormat _format;
 
         /// <summary>Bytes a NetworkLinkedList of `capacity` T occupies.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static int BytesFor(int capacity) => NetworkState.Bytes(Header + (long)capacity * (2 + (sizeof(T) + 3) / 4));
 
-        internal NetworkLinkedList(int* baseWord, int capacity, bool readOnly = false)
+        internal NetworkLinkedList(int* baseWord, int capacity, bool readOnly = false, int q = 0, QuantizedFormat format = QuantizedFormat.None)
         {
             _readOnly = readOnly;
             _base     = baseWord;
             _cap      = capacity;
             _sw       = 2 + (sizeof(T) + 3) / 4;
+            _format   = format;
+            _q        = format == QuantizedFormat.None ? 0 : q;
         }
 
         /// <summary>A read-only view over words that are not an entity's live state: the previous value
         /// in a change callback, a recorded frame. Valid only while that memory is.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static NetworkLinkedList<T> ReadOnly(int* words, int capacity) => new NetworkLinkedList<T>(words, capacity, readOnly: true);
+        public static NetworkLinkedList<T> ReadOnly(int* words, int capacity, int inversePrecision = 0, QuantizedFormat format = QuantizedFormat.None)
+        {
+            format = ElementCodec.Validate<T>(inversePrecision, format);
+            return new NetworkLinkedList<T>(words, capacity, readOnly: true, inversePrecision, format);
+        }
 
         /// <summary>A view over words the caller holds and sized with <see cref="BytesFor"/>, such as its own slice of an
         /// entity's state. Null words read as empty, like a view bound before its entity has state.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static NetworkLinkedList<T> Over(int* words, int capacity, bool readOnly = false)
+        public static NetworkLinkedList<T> Over(int* words, int capacity, bool readOnly = false, int inversePrecision = 0, QuantizedFormat format = QuantizedFormat.None)
         {
             Element<T>.Check();
             if (capacity <= 0)
                 throw new ArgumentOutOfRangeException(nameof(capacity));
-            return new NetworkLinkedList<T>(words, capacity, readOnly);
+            format = ElementCodec.Validate<T>(inversePrecision, format);
+            return new NetworkLinkedList<T>(words, capacity, readOnly, inversePrecision, format);
         }
 
         /// <summary>Bind a view over the list stored at the 4-byte-aligned `byteOffset` in state.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static NetworkLinkedList<T> Bind(NetickWorld world, NetickEntityId entity, int byteOffset, int capacity, bool readOnly = false)
-            => Over(NetworkState.Bind(world, entity, byteOffset, BytesFor(capacity), ref readOnly), capacity, readOnly);
+        public static NetworkLinkedList<T> Bind(NetickWorld world, NetickEntityId entity, int byteOffset, int capacity, bool readOnly = false, int inversePrecision = 0, QuantizedFormat format = QuantizedFormat.None)
+            => Over(NetworkState.Bind(world, entity, byteOffset, BytesFor(capacity), ref readOnly), capacity, readOnly, inversePrecision, format);
 
         public int  Capacity { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => _cap; }
         public int  Count    { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => _base == null ? 0 : Math.Clamp(_base[0], 0, _cap); }   // a replicated word: kept in range
@@ -92,9 +100,9 @@ namespace Netick
         private int Used { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Math.Clamp(_base[4], 0, _cap); }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private int* Slot(int slot)    => _base + Header + slot * _sw; // [0]=next+1, [1]=previous+1
+        private int* Slot(int slot)       => _base + Header + slot * _sw; // [0]=next+1, [1]=previous+1
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private T*   ValueOf(int slot) => (T*)(Slot(slot) + 2);
+        private int* ValueWords(int slot) => Slot(slot) + 2;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private bool Live(int slot) => _base != null && (uint)slot < (uint)Used && Slot(slot)[1] != Freed;
@@ -139,12 +147,12 @@ namespace Netick
         public T this[NetworkLinkedListNode node]
         {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            get => *ValueOf(Require(node));
+            get => ElementCodec.Read<T>(ValueWords(Require(node)), _q, _format);
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             set
             {
                 NetworkState.Writable(_readOnly);
-                *ValueOf(Require(node)) = value;
+                ElementCodec.Write(ValueWords(Require(node)), value, _q, _format, keepHysteresis: true);
             }
         }
 
@@ -219,9 +227,9 @@ namespace Netick
                 throw new InvalidOperationException("NetworkLinkedList state is corrupted: no slot is free.");
 
             int* s = Slot(slot);
-            s[0]           = after + 1;
-            s[1]           = before + 1;
-            *ValueOf(slot) = item;
+            s[0] = after + 1;
+            s[1] = before + 1;
+            ElementCodec.Write(s + 2, item, _q, _format, keepHysteresis: false);
             if (before >= 0)
                 Slot(before)[0] = slot + 1;
             else
@@ -273,9 +281,10 @@ namespace Netick
         public NetworkLinkedListNode Find(T item)
         {
             Bits<T>.Check();
-            int slot = FirstSlot;
+            T   encoded = ElementCodec.Encode(item, _q, _format);
+            int slot    = FirstSlot;
             for (int steps = Count; slot >= 0 && steps > 0; steps--, slot = NextSlot(slot))
-                if (Bits<T>.Equal(ValueOf(slot), &item))
+                if (ElementCodec.Equal(ValueWords(slot), &encoded, item, _q, _format))
                     return new NetworkLinkedListNode(slot);
             return default;
         }
@@ -325,7 +334,7 @@ namespace Netick
 
             /// <summary>The node the enumerator is at.</summary>
             public NetworkLinkedListNode Node    { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => new NetworkLinkedListNode(_slot); }
-            public T                     Current { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => *_l.ValueOf(_slot); }
+            public T                     Current { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => ElementCodec.Read<T>(_l.ValueWords(_slot), _l._q, _l._format); }
             object IEnumerator.          Current => Current;
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
