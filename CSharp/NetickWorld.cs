@@ -40,7 +40,7 @@ namespace Netick
         }
 
         /// <summary>The version of the Netick SDK.</summary>
-        public const string SdkVersion = "0.5.10";
+        public const string SdkVersion = "0.5.11";
 
         /// <summary>The core packet protocol implemented by this build.</summary>
         public static uint ProtocolVersion

@@ -149,7 +149,7 @@ namespace Netick.Unity
         internal static bool? Headless;
 
         /// <summary>The version of Netick for GameObjects.</summary>
-        public const string Version = "0.5.13";
+        public const string Version = "0.5.14";
 
         internal static NetworkConditions EditorStartConditions;
         internal static bool              EditorStartConditionsForServers;
